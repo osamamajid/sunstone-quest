@@ -9,10 +9,18 @@ import './styles.css';
       const defs = (src.match(/#define [A-Z_0-9]+/g) || []).map((d) => d.slice(8)).filter((d) => !/^(SHADER_|PRECISION|HIGH|GAMMA|LINEAR|SRGB|USE_FOG$)/.test(d)).slice(0, 40).join(',');
       const kind = this.getShaderParameter(sh, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'VS' : 'FS';
       console.log(`SQPROBE ${++n} ${kind} ${src.length} ${defs}`);
+      try { localStorage.setItem('sq_last_shader', `${n} ${kind} ${src.length} ${defs}`); } catch (e) { /* ignore */ }
     } catch (e) { /* ignore */ }
     return orig.call(this, sh);
   };
 })();
+// If the previous launch died while compiling a shader, show which one (read by the test device).
+try {
+  const last = localStorage.getItem('sq_last_shader'), ok = localStorage.getItem('sq_render_ok');
+  if (last && !ok) { const d = document.createElement('div'); d.id = 'sq-diag'; d.textContent = 'CRASHED-ON: ' + last; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#000;color:#0f0;font:11px monospace;padding:4px;word-break:break-all'; document.body.append(d); }
+  localStorage.removeItem('sq_render_ok');
+  setTimeout(() => { try { localStorage.setItem('sq_render_ok', '1'); } catch (e) { /* ignore */ } }, 8000);
+} catch (e) { /* ignore */ }
 
 import { mountMenu } from './screens/menu.js';
 import { mountLobby } from './screens/lobby.js';

@@ -5,3 +5,4 @@ android/build/
 *.jks
 *.keystore
 .DS_Store
+!android/app/debug.keystore
