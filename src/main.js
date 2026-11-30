@@ -1,4 +1,19 @@
 import './styles.css';
+// Diagnostics: log every shader before the GPU driver compiles it (visible in Android logcat).
+(() => {
+  const P = (window.WebGL2RenderingContext || window.WebGLRenderingContext).prototype;
+  const orig = P.compileShader; let n = 0;
+  P.compileShader = function (sh) {
+    try {
+      const src = this.getShaderSource(sh) || '';
+      const defs = (src.match(/#define [A-Z_0-9]+/g) || []).map((d) => d.slice(8)).filter((d) => !/^(SHADER_|PRECISION|HIGH|GAMMA|LINEAR|SRGB|USE_FOG$)/.test(d)).slice(0, 40).join(',');
+      const kind = this.getShaderParameter(sh, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'VS' : 'FS';
+      console.log(`SQPROBE ${++n} ${kind} ${src.length} ${defs}`);
+    } catch (e) { /* ignore */ }
+    return orig.call(this, sh);
+  };
+})();
+
 import { mountMenu } from './screens/menu.js';
 import { mountLobby } from './screens/lobby.js';
 import { mountMap } from './screens/map.js';
