@@ -1,0 +1,485 @@
+import * as THREE from 'three';
+import { h, goldButton, greenButton, modal, closeModal, toast, fmt } from '../ui/components.js';
+import { icon } from '../ui/icons.js';
+import { renderer, setView, size, disposeScene } from '../three/renderer.js';
+import { skyTexture } from '../three/materials.js';
+import { createHero } from '../three/hero.js';
+import { water, cloudSprite } from '../three/props.js';
+import { createWorld } from './world.js';
+import { LEVELS } from './levels.js';
+import { createInput } from './input.js';
+import { state, save, ISLANDS, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
+import { sfx, playMusic } from '../audio.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const HW = 0.3, HH = 1.55;
+const RUN = 6.2, ACCEL = 40, AIR_ACCEL = 18, GRAV = 26, JUMP = 9.6, CLIMB = 3.2;
+
+export function mountGame(ui, go, { island = 0 } = {}) {
+  const isl = ISLANDS[island];
+  const scene = new THREE.Scene();
+  const { B, W } = createWorld(scene, isl.theme);
+  const th = W.theme;
+  scene.background = skyTexture(...th.sky);
+  scene.fog = new THREE.Fog(th.fog, 28, 95);
+  const { w, h: hh } = size();
+  const camera = new THREE.PerspectiveCamera(60, w / hh, 0.1, 220);
+
+  scene.add(new THREE.HemisphereLight(th.amb, th.groundCol, 1.25));
+  const sun = new THREE.DirectionalLight(th.sun, 2.3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 }); sun.shadow.bias = -0.0008;
+  scene.add(sun); scene.add(sun.target);
+
+  const sea = water(420, th.water, th.kill); sea.position.y = -1.5; scene.add(sea);
+  for (let i = 0; i < 9; i++) { const c = cloudSprite(12); c.position.set(-60 + i * 15, 22 + Math.random() * 8, -60 - Math.random() * 60); scene.add(c); }
+
+  LEVELS[island](B);
+  const courseLen = Math.abs(W.chest ? W.chest.pos.z : 100);
+  B.backdrop(courseLen);
+  W.finish();
+
+  const hero = createHero(state.outfit); scene.add(hero.group);
+  const P = { pos: W.start.clone(), vel: V(), grounded: false, ground: null, facing: Math.PI, climb: null, hearts: 3, inv: 0, cd: 0, coyote: 0, buffer: 0, pendingHit: -1, dead: false, wasGrounded: true };
+  const respawn = W.start.clone();
+  const stats = { coins: 0, gems: 0, relics: 0, hits: 0, enemies: 0 };
+  let yawOff = 0, lastLook = -10, paused = false, finished = false, time = 0, finishT = 0;
+  const camPos = V(), camLook = V();
+
+  // ---------- HUD ----------
+  const heartsEl = h('div', { class: 'hearts' });
+  const coinsEl = h('span', { class: 'val stroke' }, '0');
+  const gemsEl = h('span', { class: 'val stroke' }, '0');
+  const relicEl = h('div', { class: 'relics' });
+  const prompt = h('div', { class: 'prompt stroke', style: { display: 'none' } });
+  const dmg = h('div', { class: 'dmg' });
+  const hud = h('div', { class: 'screen' },
+    dmg,
+    h('div', { class: 'hud-top' }, heartsEl,
+      h('div', { class: 'counter' }, icon('coin', 'ic'), coinsEl),
+      h('div', { class: 'counter' }, icon('gem', 'ic'), gemsEl),
+      relicEl,
+      h('button', { class: 'wood-btn pause-btn', html: icon('pause').outerHTML, onClick: () => { sfx.click(); pause(); } })),
+    prompt);
+  ui.append(hud);
+  const input = createInput(hud, renderer.domElement);
+  function drawHud() {
+    heartsEl.innerHTML = ''; for (let i = 0; i < 3; i++) { const s = icon('heart'); if (i >= P.hearts) s.classList.add('off'); heartsEl.append(s); }
+    relicEl.innerHTML = ''; for (let i = 0; i < 3; i++) { const s = icon('relic'); if (i >= stats.relics) s.classList.add('off'); relicEl.append(s); }
+    coinsEl.textContent = stats.coins; gemsEl.textContent = stats.gems;
+  }
+  drawHud();
+  let promptT = 0;
+  function say(text, secs = 3) { prompt.textContent = text; prompt.style.display = ''; promptT = secs; }
+  function banner(text) { const b = h('div', { class: 'banner' }, text); hud.append(b); setTimeout(() => b.remove(), 1500); }
+  say(`${island + 1}. ${isl.name}`, 2.2);
+  playMusic(th.music, th.root);
+
+  // ---------- collision helpers ----------
+  const overlap = (p, s) => p.x + HW > s.min.x && p.x - HW < s.max.x && p.z + HW > s.min.z && p.z - HW < s.max.z && p.y + HH > s.min.y && p.y < s.max.y - 1e-4;
+  const boxOverlap = (a, b) => a.min.x < b.max.x && a.max.x > b.min.x && a.min.y < b.max.y && a.max.y > b.min.y && a.min.z < b.max.z && a.max.z > b.min.z;
+  const tmpBox = { min: V(), max: V() };
+
+  function tryMoveSolid(s, dx, dz) {
+    tmpBox.min.set(s.min.x + dx, s.min.y + 0.01, s.min.z + dz); tmpBox.max.set(s.max.x + dx, s.max.y, s.max.z + dz);
+    for (const o of W.solids) if (o !== s && o.active && boxOverlap(tmpBox, o)) return false;
+    for (const g of Object.values(W.gates)) if (g.s.active && boxOverlap(tmpBox, g.s)) return false;
+    s.min.x += dx; s.max.x += dx; s.min.z += dz; s.max.z += dz; return true;
+  }
+
+  function moveAxis(axis, d) {
+    const p = P.pos; p[axis] += d;
+    for (const s of W.solids) {
+      if (!s.active || !overlap(p, s)) continue;
+      // step up small ledges
+      const rise = s.max.y - p.y;
+      if (P.grounded && rise > 0 && rise <= 0.42) {
+        const old = p.y; p.y = s.max.y + 0.001; let ok = true;
+        for (const o of W.solids) if (o.active && o !== s && overlap(p, o)) { ok = false; break; }
+        if (ok) continue; p.y = old;
+      }
+      if (s.type === 'crate' && P.grounded && Math.abs(d) > 0) {
+        const pen = d > 0 ? (p[axis] + HW) - s.min[axis] : (p[axis] - HW) - s.max[axis];
+        if (tryMoveSolid(s, axis === 'x' ? pen : 0, axis === 'z' ? pen : 0)) continue;
+      }
+      if (d > 0) p[axis] = s.min[axis] - HW - 1e-4; else if (d < 0) p[axis] = s.max[axis] + HW + 1e-4;
+      if (axis === 'x') P.vel.x = 0; else P.vel.z = 0;
+    }
+  }
+
+  function moveY(d) {
+    const p = P.pos; p.y += d; P.grounded = false;
+    for (const s of W.solids) {
+      if (!s.active || !overlap(p, s)) continue;
+      if (d <= 0) { p.y = s.max.y; P.vel.y = 0; P.grounded = true; P.ground = s; }
+      else { p.y = s.min.y - HH - 1e-4; P.vel.y = Math.min(0, P.vel.y); }
+    }
+    if (!P.grounded) {
+      // grounded probe (standing exactly on a top surface)
+      for (const s of W.solids) {
+        if (!s.active) continue;
+        if (Math.abs(p.y - s.max.y) < 0.02 && p.x + HW > s.min.x && p.x - HW < s.max.x && p.z + HW > s.min.z && p.z - HW < s.max.z && P.vel.y <= 0) { P.grounded = true; P.ground = s; }
+      }
+    }
+    if (!P.grounded) P.ground = null;
+  }
+
+  // ---------- damage / respawn ----------
+  function hurt(from) {
+    if (P.inv > 0 || finished) return;
+    P.hearts--; stats.hits++; P.inv = 1.3; hero.hurt(); sfx.hurt(); drawHud();
+    dmg.classList.add('on'); setTimeout(() => dmg.classList.remove('on'), 60);
+    if (from) { const k = V(P.pos.x - from.x, 0, P.pos.z - from.z); if (k.lengthSq() < 1e-4) k.set(0, 0, 1); k.normalize().multiplyScalar(7); P.vel.x = k.x; P.vel.z = k.z; }
+    P.vel.y = 7; P.noCut = 0.4; P.climb = null;
+    if (P.hearts <= 0) fail();
+  }
+  function fell() {
+    sfx.splash(); P.hearts--; stats.hits++; drawHud();
+    if (P.hearts <= 0) { fail(); return; }
+    P.pos.copy(respawn); P.pos.y += 0.05; P.vel.set(0, 0, 0); P.inv = 1.3; hero.hurt(); P.climb = null;
+  }
+
+  // ---------- update ----------
+  function step(dt) {
+    time += dt;
+    const inp = input.read();
+    if (inp.look) { yawOff -= inp.look * 0.008; lastLook = time; }
+    if (time - lastLook > 2.5) yawOff *= Math.pow(0.25, dt);
+    const yaw = yawOff;
+
+    // movers
+    for (const m of W.movers) {
+      m.t += dt; const k = (1 - Math.cos((m.t / m.period) * Math.PI * 2)) / 2;
+      const nx = m.a.x + (m.b.x - m.a.x) * k, ny = m.a.y + (m.b.y - m.a.y) * k, nz = m.a.z + (m.b.z - m.a.z) * k;
+      const s = m.s; s.delta.set(nx - (s.min.x + m.w / 2), ny - s.max.y, nz - (s.min.z + m.d / 2));
+      s.min.add(s.delta); s.max.add(s.delta); s.mesh.position.set(nx, ny - 0.25, nz);
+    }
+    // fallers: idle -> shake -> fall -> respawn
+    for (const f of W.fallers) {
+      const s = f.s; s.delta.set(0, 0, 0);
+      if (!f.state) f.state = 'idle';
+      if (f.state === 'idle' && P.ground === s) { f.state = 'shake'; f.timer = 0.55; }
+      if (f.state === 'shake') {
+        f.timer -= dt; s.mesh.position.x = f.home.x + Math.sin(time * 60) * 0.05;
+        if (f.timer <= 0) { f.state = 'fall'; f.timer = 3.5; f.down = 0; s.mesh.position.x = f.home.x; }
+      } else if (f.state === 'fall') {
+        f.timer -= dt; f.down += dt;
+        const dy = -f.down * 14 * dt; s.delta.set(0, dy, 0); s.min.y += dy; s.max.y += dy; s.mesh.position.y += dy;
+        if (s.max.y < f.home.y - 14) { s.active = false; s.mesh.visible = false; }
+        if (f.timer <= 0) {
+          f.state = 'idle'; s.active = true; s.mesh.visible = true;
+          s.min.set(f.home.x - f.w / 2, f.home.y - 0.5, f.home.z - f.d / 2); s.max.set(f.home.x + f.w / 2, f.home.y, f.home.z + f.d / 2);
+          s.mesh.position.set(f.home.x, f.home.y - 0.25, f.home.z);
+          if (overlap(P.pos, s)) { s.active = false; f.state = 'fall'; f.timer = 1; f.down = 0; s.min.y -= 30; s.max.y -= 30; }
+        }
+      }
+    }
+    // ride moving/falling platforms
+    if (P.ground && (P.ground.type === 'moving' || P.ground.type === 'falling')) P.pos.add(P.ground.delta);
+
+    // ----- player control -----
+    const fwd = V(-Math.sin(yaw), 0, -Math.cos(yaw)), right = V(Math.cos(yaw), 0, -Math.sin(yaw));
+    const want = right.multiplyScalar(inp.x).add(fwd.multiplyScalar(inp.y));
+    const wantLen = Math.min(1, want.length());
+
+    if (inp.jump) P.buffer = 0.15; else P.buffer -= dt;
+    P.coyote = P.grounded ? 0.12 : P.coyote - dt;
+
+    // climbing
+    P.climbCd = (P.climbCd || 0) - dt;
+    if (!P.climb && P.climbCd <= 0) {
+      for (const c of W.climbs) {
+        const p = P.pos;
+        if (p.x > c.min.x && p.x < c.max.x && p.z > c.min.z && p.z < c.max.z && p.y + 1 > c.min.y && p.y < c.top - 0.2) {
+          const into = want.dot(c.dir);
+          if (into > 0.35 && wantLen > 0.3) { P.climb = c; P.vel.set(0, 0, 0); P.facing = Math.atan2(c.dir.x, c.dir.z); }
+        }
+      }
+    }
+    let anim = 'idle';
+    if (P.climb) {
+      const c = P.climb;
+      const up = Math.max(-1, Math.min(1, want.dot(c.dir) * 1.3));
+      P.vel.set(0, up * CLIMB, 0);
+      const side = V(c.dir.z, 0, -c.dir.x); const sv = want.dot(side) * 1.5;
+      P.pos.x += side.x * sv * dt; P.pos.z += side.z * sv * dt;
+      P.pos.y += P.vel.y * dt;
+      P.pos.x = THREE.MathUtils.clamp(P.pos.x, c.min.x, c.max.x); P.pos.z = THREE.MathUtils.clamp(P.pos.z, c.min.z, c.max.z);
+      anim = 'climb';
+      if (P.pos.y >= c.top - 0.55) { // mount the ledge
+        P.climb = null; P.climbCd = 0.6; P.noCut = 0.5; P.vel.set(c.dir.x * 4, 8, c.dir.z * 4);
+      } else if (P.buffer > 0) { // leap off
+        P.climb = null; P.climbCd = 0.6; P.buffer = 0; P.vel.set(-c.dir.x * 5, JUMP * 0.8, -c.dir.z * 5); sfx.jump();
+      } else if (P.pos.y <= c.min.y + 0.01 && up < 0) { P.climb = null; P.climbCd = 0.4; }
+      else if (Math.abs(up) < 0.1 && wantLen < 0.1) anim = 'climbIdle';
+    } else {
+      const acc = P.grounded ? ACCEL : AIR_ACCEL;
+      const tvx = want.x * RUN, tvz = want.z * RUN;
+      P.vel.x += THREE.MathUtils.clamp(tvx - P.vel.x, -acc * dt, acc * dt);
+      P.vel.z += THREE.MathUtils.clamp(tvz - P.vel.z, -acc * dt, acc * dt);
+      if (wantLen > 0.1) P.facing = lerpAngle(P.facing, Math.atan2(want.x, want.z), Math.min(1, dt * 14));
+      if (P.buffer > 0 && P.coyote > 0) { P.vel.y = JUMP; P.buffer = 0; P.coyote = 0; P.grounded = false; P.ground = null; sfx.jump(); }
+      P.noCut = (P.noCut || 0) - dt;
+      if (!inp.jumpHeld && P.vel.y > 3 && P.noCut <= 0) P.vel.y -= GRAV * 1.2 * dt; // short hop
+      P.vel.y -= GRAV * dt; P.vel.y = Math.max(P.vel.y, -22);
+      const sub = Math.ceil(Math.max(Math.abs(P.vel.x), Math.abs(P.vel.z), Math.abs(P.vel.y)) * dt / 0.25) || 1;
+      for (let i = 0; i < sub; i++) { moveAxis('x', P.vel.x * dt / sub); moveAxis('z', P.vel.z * dt / sub); moveY(P.vel.y * dt / sub); }
+      if (P.grounded && !P.wasGrounded) sfx.land();
+      const sp = Math.hypot(P.vel.x, P.vel.z);
+      anim = P.grounded ? (sp > 0.5 ? 'run' : 'idle') : (P.vel.y > 0 ? 'jump' : 'fall');
+    }
+    P.wasGrounded = P.grounded;
+    hero.update(dt, P.climb ? 'climb' : anim, P.climb ? (anim === 'climbIdle' ? 0 : 1) : Math.min(1, Math.hypot(P.vel.x, P.vel.z) / RUN));
+    if (P.pos.y < W.killY) fell();
+    P.inv -= dt;
+
+    // ----- attack / interact -----
+    P.cd -= dt;
+    if (inp.attack && P.cd <= 0 && !P.climb) { P.cd = 0.42; hero.attack(); sfx.swing(); P.pendingHit = 0.12; }
+    if (P.pendingHit > 0) {
+      P.pendingHit -= dt;
+      if (P.pendingHit <= 0) {
+        P.pendingHit = -1;
+        const f = V(Math.sin(P.facing), 0, Math.cos(P.facing));
+        for (const e of W.enemies) {
+          if (!e.alive) continue;
+          const rel = V(e.pos.x - P.pos.x, 0, e.pos.z - P.pos.z); const d = rel.length();
+          if (d < 2 && Math.abs(e.y - P.pos.y) < 1.4 && (d < 0.8 || rel.normalize().dot(f) > 0.15)) damageEnemy(e, f);
+        }
+        for (const l of W.levers) if (!l.on && l.pos.distanceTo(P.pos) < 2.1) { l.on = true; sfx.lever(); say('The gate is opening!', 2); }
+      }
+    }
+
+    // ----- enemies -----
+    for (const e of W.enemies) {
+      e.t += dt;
+      if (!e.alive) { e.mesh.scale.multiplyScalar(Math.pow(0.02, dt)); e.mesh.position.y -= dt * 0.5; if (e.mesh.scale.x < 0.05) e.mesh.visible = false; continue; }
+      e.hitT -= dt;
+      const seg = V().subVectors(e.b, e.a); const segLen = seg.length() || 1; seg.normalize();
+      let target = null;
+      if ((e.type === 'beetle' || e.type === 'frost') && P.pos.distanceTo(e.pos) < 5.5 && Math.abs(P.pos.y - e.y) < 1.5) target = P.pos;
+      let vx, vz;
+      if (target) { const d = V(target.x - e.pos.x, 0, target.z - e.pos.z).normalize(); vx = d.x * e.speed * 1.5; vz = d.z * e.speed * 1.5; }
+      else {
+        const rel = V().subVectors(e.pos, e.a).dot(seg);
+        if (rel >= segLen) e.dir = -1; else if (rel <= 0) e.dir = 1;
+        vx = seg.x * e.speed * e.dir; vz = seg.z * e.speed * e.dir;
+      }
+      if (e.hitT > 0) { vx = e.kb.x; vz = e.kb.z; e.kb.multiplyScalar(Math.pow(0.05, dt)); }
+      const nx = e.pos.x + vx * dt, nz = e.pos.z + vz * dt;
+      // keep near patrol line
+      const pr = V(nx - e.a.x, 0, nz - e.a.z); const along = THREE.MathUtils.clamp(pr.dot(seg), -1, segLen + 1);
+      const perp = V().subVectors(pr, V(seg.x, 0, seg.z).multiplyScalar(along)); if (perp.length() > 1.5) perp.setLength(1.5);
+      e.pos.set(e.a.x + seg.x * along + perp.x, e.base, e.a.z + seg.z * along + perp.z);
+      if (Math.abs(vx) + Math.abs(vz) > 0.05 && e.hitT <= 0) e.mesh.rotation.y = lerpAngle(e.mesh.rotation.y, Math.atan2(vx, vz), Math.min(1, dt * 8));
+      e.y = e.base + (e.type === 'slime' ? Math.abs(Math.sin(e.t * 3)) * 0.8 : 0);
+      e.mesh.position.set(e.pos.x, e.y, e.pos.z);
+      const parts = e.mesh.userData.parts;
+      if (parts.segs) parts.segs.forEach((s, i) => (s.position.x = Math.sin(e.t * 6 - i * 0.8) * 0.12 * i));
+      if (parts.tongue) parts.tongue.visible = Math.sin(e.t * 4) > 0.3;
+      if (parts.body && e.type === 'slime') parts.body.scale.set(1 + Math.sin(e.t * 6) * 0.06, 0.75 - Math.sin(e.t * 6) * 0.06, 1);
+      e.mesh.scale.setScalar(e.hitT > 0 ? 1.18 : 1);
+      // contact with player
+      const dx = P.pos.x - e.pos.x, dz = P.pos.z - e.pos.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.85 && P.pos.y < e.y + 1 && P.pos.y + HH > e.y) {
+        if (P.vel.y < -1 && P.pos.y > e.y + 0.3) { killEnemy(e); P.vel.y = 9; P.noCut = 0.4; sfx.jump(); }
+        else hurt(e.pos);
+      }
+    }
+
+    // ----- hazards -----
+    const mid = V(P.pos.x, P.pos.y + 0.8, P.pos.z);
+    for (const z of W.hazards) {
+      if (z.kind === 'spikes') { if (overlap(P.pos, z)) hurt(V(P.pos.x, 0, P.pos.z + 1)); }
+      else if (z.kind === 'log') {
+        const a = Math.sin(time * z.speed + z.phase) * 1.1;
+        z.mesh.userData.pivot.rotation.z = a;
+        const off = z.axis === 'x' ? V(Math.sin(a) * z.len, -Math.cos(a) * z.len, 0) : V(0, -Math.cos(a) * z.len, -Math.sin(a) * z.len);
+        z.pos.copy(z.pivot).add(off);
+        const lenDir = z.axis === 'x' ? V(0, 0, 1) : V(1, 0, 0);
+        const rel = V().subVectors(mid, z.pos); const t = THREE.MathUtils.clamp(rel.dot(lenDir), -1.3, 1.3);
+        const closest = V().copy(z.pos).addScaledVector(lenDir, t);
+        if (closest.distanceTo(mid) < 0.95) { const sw = z.axis === 'x' ? V(Math.cos(a) * Math.sign(Math.cos(time * z.speed + z.phase)) * 3, 0, 0) : V(0, 0, -Math.cos(a) * Math.sign(Math.cos(time * z.speed + z.phase)) * 3); hurt(V(P.pos.x - sw.x, 0, P.pos.z - sw.z)); }
+      } else if (z.kind === 'boulder') {
+        const k = ((time + z.phase) % z.period) / z.period;
+        z.pos.lerpVectors(z.a, z.b, k); z.pos.y += z.r;
+        z.mesh.position.copy(z.pos); z.mesh.visible = k < 0.96;
+        const dir = V().subVectors(z.b, z.a).normalize();
+        z.mesh.rotation.y = Math.atan2(dir.x, dir.z); z.roller.rotation.x += dt * 5;
+        if (z.mesh.visible && z.pos.distanceTo(mid) < z.r + 0.5) hurt(V(P.pos.x - dir.x, 0, P.pos.z - dir.z));
+      } else if (z.kind === 'fire') {
+        const c = (time + z.phase) % z.period; z.on = c < z.period * 0.45;
+        const s = z.on ? 1 + Math.sin(time * 30) * 0.08 : Math.max(0.05, 1 - (c - z.period * 0.45) * 8);
+        z.flame.scale.set(z.on ? 1 : 0.4, Math.max(0.05, z.on ? s : 0.05), z.on ? 1 : 0.4); z.core.scale.copy(z.flame.scale);
+        if (z.on && overlap(P.pos, z)) hurt(V(P.pos.x, 0, P.pos.z + 1));
+      }
+    }
+
+    // ----- crates (gravity) & plates & gates -----
+    for (const c of W.crates) {
+      const s = c.s; c.vy = (c.vy || 0) - GRAV * dt;
+      let dy = c.vy * dt; tmpBox.min.set(s.min.x + 0.02, s.min.y + dy, s.min.z + 0.02); tmpBox.max.set(s.max.x - 0.02, s.max.y + dy, s.max.z - 0.02);
+      let landed = false;
+      for (const o of W.solids) if (o !== s && o.active && boxOverlap(tmpBox, o)) { dy = o.max.y - s.min.y; landed = true; }
+      s.min.y += dy; s.max.y += dy; if (landed) c.vy = 0;
+      if (s.max.y < W.killY) { s.min.set(c.home.x - 0.55, c.home.y, c.home.z - 0.55); s.max.set(c.home.x + 0.55, c.home.y + 1.1, c.home.z + 0.55); c.vy = 0; say('The crate drifted back', 2); }
+      s.mesh.position.set((s.min.x + s.max.x) / 2, s.min.y + 0.55, (s.min.z + s.max.z) / 2);
+    }
+    for (const pl of W.plates) {
+      let on = false;
+      for (const c of W.crates) { const cx = (c.s.min.x + c.s.max.x) / 2, cz = (c.s.min.z + c.s.max.z) / 2; if (Math.hypot(cx - pl.pos.x, cz - pl.pos.z) < 0.85 && Math.abs(c.s.min.y - pl.pos.y) < 0.35) on = true; }
+      if (Math.hypot(P.pos.x - pl.pos.x, P.pos.z - pl.pos.z) < 0.8 && Math.abs(P.pos.y - pl.pos.y) < 0.3) on = true;
+      if (on && !pl.on) sfx.lever();
+      pl.on = on; pl.mesh.position.y = pl.pos.y + (on ? 0.02 : 0.08); pl.rune.material.color.set(on ? 0x3fff6a : 0x5a3a10);
+    }
+    for (const l of W.levers) { const a = l.mesh.userData.arm; a.rotation.z += ((l.on ? -0.7 : 0.7) - a.rotation.z) * Math.min(1, dt * 10); }
+    for (const [id, g] of Object.entries(W.gates)) {
+      const n = W.levers.filter((l) => l.gateId === id && l.on).length + W.plates.filter((p) => p.gateId === id && p.on).length;
+      const want = n >= g.need ? 1 : 0;
+      if (want === 1 && g.open === 0) sfx.gate();
+      g.open = THREE.MathUtils.clamp(g.open + (want ? dt : -dt) * 0.9, 0, 1);
+      g.mesh.position.y = g.top - g.open * 3.2;
+      if (g.open > 0.6) g.s.active = false;
+      else if (!overlap(P.pos, g.s)) g.s.active = true;
+    }
+
+    // ----- pickups -----
+    for (const pk of W.pickups) {
+      if (pk.taken) { if (pk.mesh.visible) { pk.mesh.position.y += dt * 4; pk.mesh.scale.multiplyScalar(Math.pow(0.01, dt)); if (pk.mesh.scale.x < 0.05) pk.mesh.visible = false; } continue; }
+      pk.mesh.rotation.y = time * (pk.kind === 'coin' ? 3 : 1.5) + pk.phase;
+      pk.mesh.position.y = pk.pos.y + Math.sin(time * 2.5 + pk.phase) * 0.12;
+      const r = pk.kind === 'relic' ? 1.2 : 0.95;
+      if (pk.pos.distanceTo(mid) < r) {
+        pk.taken = true;
+        if (pk.kind === 'coin') { stats.coins++; sfx.coin(); }
+        else if (pk.kind === 'gem') { stats.gems++; sfx.gem(); }
+        else if (pk.kind === 'relic') { stats.relics++; sfx.relic(); banner(`SUNSTONE ${stats.relics}/3`); }
+        else if (pk.kind === 'heart') { if (P.hearts < 3) P.hearts++; sfx.reward(); }
+        drawHud();
+      }
+    }
+    // checkpoints
+    for (const c of W.checkpoints) {
+      if (!c.on && c.pos.distanceTo(P.pos) < 1.6) { c.on = true; c.mesh.userData.light(); respawn.set(c.pos.x, c.pos.y + 0.05, c.pos.z + 0.2); sfx.checkpoint(); say('Checkpoint saved!', 2); }
+      if (c.on && c.mesh.userData.flame) c.mesh.userData.flame.scale.y = 1 + Math.sin(time * 18) * 0.12;
+    }
+    // hints
+    for (const ht of W.hints) if (!ht.shown && P.pos.z < ht.z) { ht.shown = true; say(ht.text, 4.5); }
+    // lever prompt
+    let near = null; for (const l of W.levers) if (!l.on && l.pos.distanceTo(P.pos) < 2.4) near = l;
+    if (near && promptT <= 0) { prompt.textContent = 'Swing your staff to pull the lever!'; prompt.style.display = ''; }
+    else if (promptT <= 0) prompt.style.display = 'none';
+    promptT -= dt;
+
+    // chest
+    if (W.chest && !W.chest.opened && W.chest.pos.distanceTo(P.pos) < 1.9) win();
+  }
+
+  function damageEnemy(e, f) {
+    sfx.hit(); e.hp--; e.hitT = 0.35; e.kb = V(f.x * 6, 0, f.z * 6);
+    if (e.hp <= 0) killEnemy(e);
+  }
+  function killEnemy(e) {
+    if (!e.alive) return;
+    e.alive = false; sfx.enemyDie(); stats.enemies++; stats.coins += 3; drawHud();
+  }
+
+  function lerpAngle(a, b, t) { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
+
+  // ---------- end states ----------
+  function win() {
+    finished = true; W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!');
+    const stars = 1 + (stats.relics >= 3 ? 1 : 0) + (stats.hits === 0 ? 1 : 0);
+    const coinsWon = stats.coins + stars * 100;
+    const prevStars = state.stars[island];
+    state.stars[island] = Math.max(prevStars, stars);
+    state.best[island] = Math.max(state.best[island], stats.coins);
+    state.coins += coinsWon; state.gems += stats.gems; state.totalCoins += coinsWon;
+    const q = questsToday(); q.coins += stats.coins; q.enemies += stats.enemies; q.wins += 1;
+    const ups = addXp(100 + stars * 50);
+    save();
+    setTimeout(() => showResult(stars, coinsWon, ups, prevStars === 0 && island < 4), 1900);
+  }
+
+  function showResult(stars, coinsWon, ups, unlockedNext) {
+    input.dispose();
+    const starRow = h('div', { class: 'result-stars' }, [0, 1, 2].map((k) => { const s = icon('star'); if (k >= stars) s.classList.add('off'); return s; }));
+    const line = (ic, txt, ok) => h('div', { class: 'list-item' }, icon(ic), h('div', { class: 'grow' }, txt), ok == null ? null : h('span', {}, ok ? '✔' : '✖'));
+    modal('STAGE CLEAR', h('div', {},
+      starRow,
+      line('star', 'Reached the treasure', true),
+      line('relic', `Sunstone relics ${stats.relics}/3`, stats.relics >= 3),
+      line('heart', `No hearts lost`, stats.hits === 0),
+      h('div', { class: 'row', style: { justifyContent: 'center', gap: '16px', margin: '8px 0 12px' } },
+        h('span', { class: 'row', style: { gap: '4px' } }, icon('coin'), `+${fmt(coinsWon)}`), h('span', { class: 'row', style: { gap: '4px' } }, icon('gem'), `+${stats.gems}`)),
+      ups ? h('div', { style: { textAlign: 'center', color: '#ffd23f', marginBottom: '8px' } }, `LEVEL UP! You are level ${state.level}`) : null,
+      unlockedNext ? h('div', { style: { textAlign: 'center', color: '#8ef05a', marginBottom: '8px' } }, `${ISLANDS[island + 1].name} unlocked!`) : null,
+      h('div', { style: { display: 'grid', gap: '10px' } },
+        goldButton('CONTINUE', () => { closeModal(); go('map'); }, { cls: 'wide' }),
+        greenButton('PLAY AGAIN', () => replay()))), { closable: false });
+    document.querySelectorAll('.modal .list-item svg, .modal .row svg').forEach((s) => { s.style.width = '28px'; s.style.height = '28px'; });
+  }
+
+  function fail() {
+    if (finished) return;
+    finished = true; sfx.lose();
+    state.coins += stats.coins; const q = questsToday(); q.coins += stats.coins; q.enemies += stats.enemies; save();
+    setTimeout(() => {
+      input.dispose();
+      modal('OUT OF HEARTS', h('div', { style: { textAlign: 'center' } },
+        h('p', { style: { fontFamily: 'system-ui', fontWeight: 600 } }, `You keep the ${stats.coins} coins you found.`),
+        h('div', { style: { display: 'grid', gap: '10px' } },
+          goldButton('TRY AGAIN', () => replay(), { cls: 'wide' }),
+          greenButton('WORLD MAP', () => { closeModal(); go('map'); }))), { closable: false });
+    }, 700);
+  }
+
+  function replay() {
+    tickEnergy();
+    if (state.energy < ENERGY_COST) { toast('Not enough energy'); closeModal(); go('map'); return; }
+    state.energy -= ENERGY_COST; save(); closeModal(); go('game', { island });
+  }
+
+  function pause() {
+    if (finished) return;
+    paused = true;
+    modal('PAUSED', h('div', { style: { display: 'grid', gap: '10px' } },
+      goldButton('RESUME', () => { closeModal(); paused = false; }, { cls: 'wide' }),
+      greenButton('RESTART (5 energy)', () => replay()),
+      greenButton('QUIT TO MAP', () => { closeModal(); go('map'); })), { onClose: () => { paused = false; } });
+  }
+
+  // ---------- camera ----------
+  function updateCamera(dt, snap = false) {
+    const D = P.climb ? 6 : 7.2, pitch = 0.38;
+    const target = V(P.pos.x, P.pos.y + 1.4, P.pos.z);
+    const yaw = yawOff;
+    const want = V(target.x + Math.sin(yaw) * D * Math.cos(pitch), target.y + D * Math.sin(pitch) + 0.6, target.z + Math.cos(yaw) * D * Math.cos(pitch));
+    const look = V(target.x - Math.sin(yaw) * 2.2, target.y, target.z - Math.cos(yaw) * 2.2);
+    if (finished && W.chest) { want.set(W.chest.pos.x + 2.5, W.chest.pos.y + 3, W.chest.pos.z + 5.5); look.set(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z); }
+    const k = snap ? 1 : 1 - Math.pow(0.0015, dt);
+    camPos.lerp(want, k); camLook.lerp(look, k);
+    camera.position.copy(camPos); camera.lookAt(camLook);
+    sun.position.set(P.pos.x + 7, P.pos.y + 16, P.pos.z + 6); sun.target.position.set(P.pos.x, P.pos.y, P.pos.z - 3);
+  }
+  updateCamera(0, true);
+  P.facing = Math.PI;
+  window.__game = { P, W, stats, respawn, sim: (n) => { for (let i = 0; i < n; i++) { if (!finished) step(1 / 60); input.endFrame(); } }, get finished() { return finished; } };
+  try { renderer.compile(scene, camera); } catch (e) { /* ignore */ }
+
+  setView({
+    scene, camera,
+    update(dt, el) {
+      if (!paused && !finished) { step(dt); input.endFrame(); }
+      else if (finished && W.chest && W.chest.opened) {
+        finishT += dt; W.chest.mesh.userData.open(Math.min(1, finishT * 1.2));
+        hero.update(dt, 'idle'); P.facing = lerpAngle(P.facing, 0, dt * 4);
+      }
+      hero.group.position.copy(P.pos); hero.group.rotation.y = P.facing;
+      if (sea.userData.scroll) { sea.userData.scroll.offset.x = el * 0.01; sea.userData.scroll.offset.y = el * 0.006; }
+      for (const a of W.animated) { if (a.userData.scroll) a.userData.scroll.offset.y = el * 0.8; if (a.userData.flame) a.userData.flame.scale.y = 1 + Math.sin(el * 17 + a.id) * 0.12; }
+      updateCamera(dt);
+    },
+    dispose() { input.dispose(); disposeScene(scene); },
+  });
+  return () => { input.dispose(); };
+}

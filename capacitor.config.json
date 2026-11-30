@@ -1,0 +1,6 @@
+{
+  "appId": "com.osamamajid.sunstonequest",
+  "appName": "Sunstone Quest",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0b1a33" }
+}
