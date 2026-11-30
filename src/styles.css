@@ -241,3 +241,6 @@ body { font-family: var(--font); color: var(--text); user-select: none; -webkit-
 .dmg { position: absolute; inset: 0; box-shadow: inset 0 0 70px rgba(255,0,0,.7); opacity: 0; transition: opacity .3s; pointer-events: none !important; }
 .dmg.on { opacity: 1; transition: none; }
 .rotate-hint { position: absolute; right: 16px; top: 46%; font-size: 11px; color: rgba(255,255,255,.55); text-align: right; pointer-events: none !important; }
+
+.map-progress + * {}
+#ui .btn-gold .row svg { width: 20px; height: 20px; }

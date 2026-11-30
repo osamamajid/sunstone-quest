@@ -13,6 +13,14 @@ export const ISLANDS = [
   { id: 4, name: 'FROST PEAKS', theme: 'frost' },
 ];
 
+export const AVATARS = [
+  { id: 0, name: 'Kai', title: 'The Trailblazer', skin: 0xe8a77a, hair: 0x5a3418, eyes: 0x6b3a12, style: 'spiky', accent: 0xe8392f },
+  { id: 1, name: 'Lina', title: 'The Climber', skin: 0xf2c4a0, hair: 0x9a3b1a, eyes: 0x2f6e3a, style: 'ponytail', accent: 0xffd23f },
+  { id: 2, name: 'Zuri', title: 'The Relic Hunter', skin: 0x8a5a3c, hair: 0x1e1410, eyes: 0x3a2010, style: 'puffs', accent: 0x3fae2a },
+  { id: 3, name: 'Rafi', title: 'The Cartographer', skin: 0xc98b62, hair: 0x241a14, eyes: 0x3a2618, style: 'hat', accent: 0xe8392f },
+  { id: 4, name: 'Mika', title: 'The Swift', skin: 0xf6d6bc, hair: 0xe8c060, eyes: 0x2b5fa8, style: 'bob', accent: 0xa855f7 },
+];
+
 export const OUTFITS = [
   { id: 0, name: 'Jungle Scout', tunic: '#3f8f3a', band: '#2f9a3a', accent: '#e8392f', price: 0 },
   { id: 1, name: 'Desert Nomad', tunic: '#d9a441', band: '#c0392b', accent: '#2b6cb0', price: 1500 },
@@ -28,7 +36,8 @@ function fresh() {
     name: 'Explorer', xp: 0, level: 1, coins: 500, gems: 20,
     energy: ENERGY_MAX, energyTs: Date.now(),
     stars: [0, 0, 0, 0, 0], best: [0, 0, 0, 0, 0],
-    outfits: [0], outfit: 0,
+    outfits: [0], outfit: 0, avatar: 0,
+    endless: { level: 1, best: 0, cleared: 0, salt: Math.floor(Math.random() * 1e9), seeds: {}, sigs: [] },
     lastSpinDay: '', lastChestTs: 0, mailClaimed: false,
     quests: { day: today(), coins: 0, enemies: 0, wins: 0, claimed: [] },
     settings: { sound: true, music: true, quality: 'auto' },

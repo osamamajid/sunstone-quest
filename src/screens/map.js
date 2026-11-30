@@ -164,6 +164,13 @@ export function mountMap(ui, go) {
       h('button', { class: 'wood-btn', html: icon('info').outerHTML, onClick: () => { sfx.click(); help(); } })),
     h('div', { style: { position: 'absolute', left: '10px', top: 'calc(62px + var(--safe-top))' } }, energy.el, timer),
     h('div', { class: 'side-col', style: { left: '10px', top: 'calc(120px + var(--safe-top))' } }, side('trophy', 'PASS', openPass), side('level', 'QUESTS', openQuests), side('event', 'SPIN', openSpin)),
+    h('div', { style: { position: 'absolute', left: '10px', right: '10px', bottom: 'calc(84px + var(--safe-bottom))' } },
+      goldButton(h('span', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, h('span', { style: { fontSize: '26px', lineHeight: '20px' } }, '∞'), `ENDLESS EXPEDITION ${state.endless.level}`, h('span', { class: 'row', style: { gap: '2px', fontSize: '15px' } }, icon('heart'), ENERGY_COST)), () => {
+        if (!islandUnlocked(1)) { toast('Earn a star on SUNSTONE ISLE to unlock'); return; }
+        tickEnergy();
+        if (state.energy < ENERGY_COST) { toast('Not enough energy'); openShop(); return; }
+        state.energy -= ENERGY_COST; save(); go('game', { endless: state.endless.level });
+      }, { cls: 'wide' })),
     h('div', { class: 'panel map-progress' }, chestBtn(0, 7, 'chestL'), h('div', { class: 'mid' }, progLabel, prog.el), chestBtn(1, 15, 'chestP'))));
   refresh();
   const iv = setInterval(refresh, 1000);
@@ -207,7 +214,7 @@ export function mountMap(ui, go) {
       tags.forEach((t, i) => {
         v.set(POS[i][0], i === 3 || i === 4 ? 4.5 : 3.2, POS[i][1] - 0.5).project(camera);
         t.style.left = `${(v.x * 0.5 + 0.5) * W}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * H}px`;
-        t.style.display = v.z < 1 && v.y > -0.8 && v.y < 0.7 ? '' : 'none';
+        t.style.display = v.z < 1 && v.y > -0.55 && v.y < 0.7 ? '' : 'none';
       });
     },
     dispose() { cv.removeEventListener('pointerdown', down); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); disposeScene(scene); },

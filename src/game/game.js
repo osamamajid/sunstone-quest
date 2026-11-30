@@ -7,6 +7,7 @@ import { createHero } from '../three/hero.js';
 import { water, cloudSprite } from '../three/props.js';
 import { createWorld } from './world.js';
 import { LEVELS } from './levels.js';
+import { expedition } from './procgen.js';
 import { createInput } from './input.js';
 import { state, save, ISLANDS, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
 import { sfx, playMusic } from '../audio.js';
@@ -15,8 +16,9 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const HW = 0.3, HH = 1.55;
 const RUN = 6.2, ACCEL = 40, AIR_ACCEL = 18, GRAV = 26, JUMP = 9.6, CLIMB = 3.2;
 
-export function mountGame(ui, go, { island = 0 } = {}) {
-  const isl = ISLANDS[island];
+export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
+  const exp = endless ? expedition(endless) : null;
+  const isl = exp ? { name: exp.name, theme: exp.theme } : ISLANDS[island];
   const scene = new THREE.Scene();
   const { B, W } = createWorld(scene, isl.theme);
   const th = W.theme;
@@ -26,14 +28,14 @@ export function mountGame(ui, go, { island = 0 } = {}) {
   const camera = new THREE.PerspectiveCamera(60, w / hh, 0.1, 220);
 
   scene.add(new THREE.HemisphereLight(th.amb, th.groundCol, 1.25));
-  const sun = new THREE.DirectionalLight(th.sun, 2.3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  const sun = new THREE.DirectionalLight(th.sun, 2.3 * (th.sunScale || 1)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 }); sun.shadow.bias = -0.0008;
   scene.add(sun); scene.add(sun.target);
 
   const sea = water(420, th.water, th.kill); sea.position.y = -1.5; scene.add(sea);
   for (let i = 0; i < 9; i++) { const c = cloudSprite(12); c.position.set(-60 + i * 15, 22 + Math.random() * 8, -60 - Math.random() * 60); scene.add(c); }
 
-  LEVELS[island](B);
+  if (exp) exp.build(B); else LEVELS[island](B);
   const courseLen = Math.abs(W.chest ? W.chest.pos.z : 100);
   B.backdrop(courseLen);
   W.finish();
@@ -71,7 +73,7 @@ export function mountGame(ui, go, { island = 0 } = {}) {
   let promptT = 0;
   function say(text, secs = 3) { prompt.textContent = text; prompt.style.display = ''; promptT = secs; }
   function banner(text) { const b = h('div', { class: 'banner' }, text); hud.append(b); setTimeout(() => b.remove(), 1500); }
-  say(`${island + 1}. ${isl.name}`, 2.2);
+  say(exp ? `${exp.subtitle}: ${exp.name}` : `${island + 1}. ${isl.name}`, 2.6);
   playMusic(th.music, th.root);
 
   // ---------- collision helpers ----------
@@ -157,7 +159,7 @@ export function mountGame(ui, go, { island = 0 } = {}) {
     for (const f of W.fallers) {
       const s = f.s; s.delta.set(0, 0, 0);
       if (!f.state) f.state = 'idle';
-      if (f.state === 'idle' && P.ground === s) { f.state = 'shake'; f.timer = 0.55; }
+      if (f.state === 'idle' && P.ground === s) { f.state = 'shake'; f.timer = 0.7; }
       if (f.state === 'shake') {
         f.timer -= dt; s.mesh.position.x = f.home.x + Math.sin(time * 60) * 0.05;
         if (f.timer <= 0) { f.state = 'fall'; f.timer = 3.5; f.down = 0; s.mesh.position.x = f.home.x; }
@@ -389,15 +391,22 @@ export function mountGame(ui, go, { island = 0 } = {}) {
   function win() {
     finished = true; W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!');
     const stars = 1 + (stats.relics >= 3 ? 1 : 0) + (stats.hits === 0 ? 1 : 0);
-    const coinsWon = stats.coins + stars * 100;
-    const prevStars = state.stars[island];
-    state.stars[island] = Math.max(prevStars, stars);
-    state.best[island] = Math.max(state.best[island], stats.coins);
+    const coinsWon = stats.coins + stars * (exp ? 100 + endless * 10 : 100);
+    let prevStars = 1;
+    if (exp) {
+      const E = state.endless; E.cleared = Math.max(E.cleared || 0, endless); E.best = Math.max(E.best || 0, endless);
+      if (E.level === endless) E.level = endless + 1;
+      if (endless % 5 === 0) state.gems += 10;
+    } else {
+      prevStars = state.stars[island];
+      state.stars[island] = Math.max(prevStars, stars);
+      state.best[island] = Math.max(state.best[island], stats.coins);
+    }
     state.coins += coinsWon; state.gems += stats.gems; state.totalCoins += coinsWon;
     const q = questsToday(); q.coins += stats.coins; q.enemies += stats.enemies; q.wins += 1;
     const ups = addXp(100 + stars * 50);
     save();
-    setTimeout(() => showResult(stars, coinsWon, ups, prevStars === 0 && island < 4), 1900);
+    setTimeout(() => showResult(stars, coinsWon, ups, !exp && prevStars === 0 && island < 4), 1900);
   }
 
   function showResult(stars, coinsWon, ups, unlockedNext) {
@@ -413,9 +422,10 @@ export function mountGame(ui, go, { island = 0 } = {}) {
         h('span', { class: 'row', style: { gap: '4px' } }, icon('coin'), `+${fmt(coinsWon)}`), h('span', { class: 'row', style: { gap: '4px' } }, icon('gem'), `+${stats.gems}`)),
       ups ? h('div', { style: { textAlign: 'center', color: '#ffd23f', marginBottom: '8px' } }, `LEVEL UP! You are level ${state.level}`) : null,
       unlockedNext ? h('div', { style: { textAlign: 'center', color: '#8ef05a', marginBottom: '8px' } }, `${ISLANDS[island + 1].name} unlocked!`) : null,
+      exp && endless % 5 === 0 ? h('div', { style: { textAlign: 'center', color: '#c47dff', marginBottom: '8px' } }, 'Milestone bonus: +10 gems') : null,
       h('div', { style: { display: 'grid', gap: '10px' } },
-        goldButton('CONTINUE', () => { closeModal(); go('map'); }, { cls: 'wide' }),
-        greenButton('PLAY AGAIN', () => replay()))), { closable: false });
+        exp ? goldButton(`NEXT EXPEDITION ${endless + 1}`, () => replay(endless + 1), { cls: 'wide' }) : goldButton('CONTINUE', () => { closeModal(); go('map'); }, { cls: 'wide' }),
+        exp ? greenButton('WORLD MAP', () => { closeModal(); go('map'); }) : greenButton('PLAY AGAIN', () => replay()))), { closable: false });
     document.querySelectorAll('.modal .list-item svg, .modal .row svg').forEach((s) => { s.style.width = '28px'; s.style.height = '28px'; });
   }
 
@@ -433,10 +443,11 @@ export function mountGame(ui, go, { island = 0 } = {}) {
     }, 700);
   }
 
-  function replay() {
+  function replay(nextEndless) {
     tickEnergy();
     if (state.energy < ENERGY_COST) { toast('Not enough energy'); closeModal(); go('map'); return; }
-    state.energy -= ENERGY_COST; save(); closeModal(); go('game', { island });
+    state.energy -= ENERGY_COST; save(); closeModal();
+    go('game', exp ? { endless: nextEndless || endless } : { island });
   }
 
   function pause() {
@@ -463,7 +474,7 @@ export function mountGame(ui, go, { island = 0 } = {}) {
   }
   updateCamera(0, true);
   P.facing = Math.PI;
-  window.__game = { P, W, stats, respawn, sim: (n) => { for (let i = 0; i < n; i++) { if (!finished) step(1 / 60); input.endFrame(); } }, get finished() { return finished; } };
+  window.__game = { P, W, stats, respawn, exp, sim: (n) => { for (let i = 0; i < n; i++) { if (!finished) step(1 / 60); input.endFrame(); } }, get finished() { return finished; } };
   try { renderer.compile(scene, camera); } catch (e) { /* ignore */ }
 
   setView({

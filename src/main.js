@@ -44,4 +44,4 @@ pushGuard();
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); else resumeMusic(); });
 window.__go = go; // used by automated tests
 let qs; try { qs = new URLSearchParams(location.search); } catch (e) { qs = new URLSearchParams(''); }
-go(qs.get('screen') || 'menu', { island: Number(qs.get('island') || 0) });
+go(qs.get('screen') || 'menu', { island: Number(qs.get('island') || 0), endless: Number(qs.get('endless') || 0) });

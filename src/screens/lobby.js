@@ -5,8 +5,9 @@ import { renderer, setView, size, disposeScene } from '../three/renderer.js';
 import { M, skyTexture } from '../three/materials.js';
 import { createHero } from '../three/hero.js';
 import { palm, temple, bush, fern, rock, chest, cloudSprite, pillar, torch } from '../three/props.js';
-import { state, save, xpNeeded, unclaimedQuests, canSpin, chestReadyIn, CHEST_COOLDOWN_MS } from '../state.js';
-import { openShop, openQuests, openMail, openPass, openOutfits, openSettings, openSpin, onEconomyChange, passUnclaimed } from './modals.js';
+import { AVATARS, state, save, xpNeeded, unclaimedQuests, canSpin, chestReadyIn, CHEST_COOLDOWN_MS } from '../state.js';
+import { openShop, openQuests, openMail, openPass, openOutfits, openSettings, openSpin, onEconomyChange, passUnclaimed, openAvatars } from './modals.js';
+import { portrait } from '../three/portrait.js';
 import { sfx } from '../audio.js';
 
 export function mountLobby(ui, go) {
@@ -72,6 +73,7 @@ export function mountLobby(ui, go) {
 
   // ----- UI -----
   const avatar = h('div', { class: 'avatar' });
+  const nameEl = h('div', { class: 'nm stroke' }, AVATARS[state.avatar].name);
   const lvl = h('div', { class: 'lv stroke' });
   const xp = bar(0, '', true);
   const coins = counter('coin', state.coins, openShop);
@@ -105,12 +107,12 @@ export function mountLobby(ui, go) {
 
   const ss = h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('div', {}, h('div', { class: 'profile' }, avatar, h('div', {}, h('div', { class: 'nm stroke' }, state.name), lvl)), h('div', { class: 'xpbar' }, xp.el)),
+      h('div', {}, h('div', { class: 'profile' }, avatar, h('div', {}, nameEl, lvl)), h('div', { class: 'xpbar' }, xp.el)),
       h('div', { style: { marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end' } }, h('div', { class: 'row', style: { gap: '6px' } }, coins.el, gems.el))),
     h('div', { class: 'spin-chip', style: { right: '10px', top: 'calc(60px + var(--safe-top))' }, onClick: () => { sfx.click(); openSpin(); } },
       icon('wheel'), h('div', {}, h('div', { class: 'stroke', style: { fontSize: '13px' } }, 'DAILY SPIN'), spinFree)),
     h('div', { class: 'side-col', style: { left: '10px', top: '22%' } }, sideButton('shop', 'SHOP', openShop).el, quest.el, pass.el),
-    h('div', { class: 'side-col', style: { right: '10px', top: '30%' } }, mail.el, sideButton('bag', 'OUTFITS', () => openOutfits(swapHero)).el),
+    h('div', { class: 'side-col', style: { right: '10px', top: '30%' } }, mail.el, sideButton('friend', 'HEROES', () => openAvatars(swapHero)).el, sideButton('bag', 'OUTFITS', () => openOutfits(swapHero)).el),
     h('button', { class: 'arrow-btn', style: { left: '8px', top: '58%' }, html: icon('arrowL').outerHTML, onClick: () => cycle(-1) }),
     h('button', { class: 'arrow-btn', style: { right: '8px', top: '58%' }, html: icon('arrowR').outerHTML, onClick: () => cycle(1) }),
     h('div', { style: { position: 'absolute', left: '7%', right: '7%', bottom: 'calc(86px + var(--safe-bottom))' } }, mainBtn),
@@ -124,30 +126,13 @@ export function mountLobby(ui, go) {
 
   function cycle(d) {
     sfx.click();
-    const owned = [...state.outfits].sort();
-    const i = owned.indexOf(state.outfit);
-    state.outfit = owned[(i + d + owned.length) % owned.length]; save();
-    if (owned.length === 1) toast('Unlock more outfits in OUTFITS');
+    state.avatar = (state.avatar + d + AVATARS.length) % AVATARS.length; save();
+    toast(`${AVATARS[state.avatar].name}: ${AVATARS[state.avatar].title}`);
     swapHero();
   }
 
   // Render the hero's head into the avatar badge.
-  function updateAvatar() {
-    try {
-      const rt = new THREE.WebGLRenderTarget(96, 96); rt.texture.colorSpace = THREE.SRGBColorSpace;
-      const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20); cam.position.set(0, 1.75, 2.4); cam.lookAt(0, 1.62, 0);
-      const s = new THREE.Scene(); s.background = new THREE.Color(0x3f8f4a);
-      s.add(new THREE.HemisphereLight(0xffffff, 0x446644, 2.4));
-      const hh2 = createHero(state.outfit); s.add(hh2.group); hh2.update(0, 'idle');
-      renderer.setRenderTarget(rt); renderer.render(s, cam); renderer.setRenderTarget(null);
-      const px = new Uint8Array(96 * 96 * 4); renderer.readRenderTargetPixels(rt, 0, 0, 96, 96, px);
-      const c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d'); const img = g.createImageData(96, 96);
-      for (let y = 0; y < 96; y++) img.data.set(px.subarray((95 - y) * 384, (96 - y) * 384), y * 384);
-      g.putImageData(img, 0, 0);
-      avatar.innerHTML = ''; c.style.cssText = 'width:100%;height:100%'; avatar.append(c);
-      rt.dispose(); disposeScene(s);
-    } catch (e) { avatar.innerHTML = ''; avatar.append(icon('sun')); }
-  }
+  function updateAvatar() { avatar.innerHTML = ''; avatar.append(portrait(state.avatar, state.outfit, 96)); nameEl.textContent = AVATARS[state.avatar].name; }
   updateAvatar();
   return () => { clearInterval(iv); onEconomyChange(() => {}); };
 }

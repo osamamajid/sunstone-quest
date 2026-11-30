@@ -15,7 +15,7 @@ function scaleBoxUV(g, w, h, d, unit = 2.5) {
 }
 
 export function createWorld(scene, themeKey) {
-  const th = THEMES[themeKey];
+  const th = typeof themeKey === 'string' ? THEMES[themeKey] : themeKey;
   const statics = new THREE.Group(); // merged after build
   const dyn = new THREE.Group();
   scene.add(dyn);
@@ -23,7 +23,7 @@ export function createWorld(scene, themeKey) {
     theme: th, solids: [], climbs: [], pickups: [], hazards: [], enemies: [], levers: [], gates: {}, plates: [], crates: [],
     checkpoints: [], movers: [], fallers: [], hints: [], chest: null, start: V(0, 0, 4), killY: -2.2, animated: [], dyn, statics,
   };
-  const topMat = M.tex(th.top, 1), sideMat = M.tex(th.ground === 'sand' ? 'dirt' : th.ground, 1, th.ground === 'snow' ? 0xc8d8ea : 0xffffff);
+  const topMat = M.tex(th.top, 1, th.topTint || 0xffffff), sideMat = M.tex(th.ground === 'sand' ? 'dirt' : th.ground, 1, th.ground === 'snow' ? 0xc8d8ea : 0xffffff);
   const stoneMat = M.tex('stone', 1), woodMat = M.tex('wood', 1, 0xc89060);
 
   function boxMesh(w, h, d, kind) {
@@ -37,7 +37,7 @@ export function createWorld(scene, themeKey) {
     W.solids.push(s); return s;
   }
 
-  const rand = mulberry(themeKey.length * 977 + 13);
+  const rand = mulberry(th.seed != null ? th.seed : String(themeKey).length * 977 + 13);
   const B = {
     start(x, z, top = 0) { W.start.set(x, top, z); },
     ground(x, z, w, d, top = 0, opts = {}) {

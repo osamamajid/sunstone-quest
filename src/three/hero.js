@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { M, tex } from './materials.js';
-import { OUTFITS } from '../state.js';
+import { OUTFITS, AVATARS, state } from '../state.js';
 
 // Chibi explorer built from primitives, with procedural animation.
 // Root sits at the feet; facing is +Z (rotate the group to turn).
-export function createHero(outfitId = 0) {
+export function createHero(outfitId = state.outfit, avatarId = state.avatar || 0) {
   const o = OUTFITS[outfitId] || OUTFITS[0];
+  const av = AVATARS[avatarId] || AVATARS[0];
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
 
-  const skin = M.skin();
-  const hairM = M.std(0x5a3418, { roughness: 0.6 });
+  const skin = M.std(av.skin, { roughness: 0.55 });
+  const hairM = M.std(av.hair, { roughness: 0.6 });
   const leather = M.std(0x6d3c16, { roughness: 0.8 });
   const boot = M.std(0x5a3214, { roughness: 0.7 });
   const shorts = M.std(0x7a5a34);
@@ -18,7 +19,7 @@ export function createHero(outfitId = 0) {
   const bandM = new THREE.MeshStandardMaterial({ map: tex('band', o.band, '#e8392f', '#ffd23f'), roughness: 0.7 });
   const white = M.std(0xffffff, { roughness: 0.3 });
   const dark = M.std(0x2a1608, { roughness: 0.3 });
-  const iris = M.std(0x6b3a12, { roughness: 0.3 });
+  const iris = M.std(av.eyes, { roughness: 0.3 });
 
   const add = (parent, geo, m, x = 0, y = 0, z = 0, cast = true) => {
     const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = cast; parent.add(mesh); return mesh;
@@ -72,15 +73,37 @@ export function createHero(outfitId = 0) {
   const head = new THREE.Group(); head.position.y = 1.2; body.add(head);
   const skull = add(head, new THREE.SphereGeometry(0.37, 24, 20), skin, 0, 0.2, 0); skull.scale.set(1, 0.98, 0.95);
   for (const s of [-1, 1]) add(head, new THREE.SphereGeometry(0.08, 10, 8), skin, 0.36 * s, 0.17, -0.02).scale.set(0.6, 1, 1);
-  // hair: cap + spikes
+  // hair: shared cap, then a style per character
   const cap = add(head, new THREE.SphereGeometry(0.39, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.23, -0.02);
   cap.scale.set(1.02, 1.05, 1.05); cap.rotation.x = -0.42;
-  const spikes = [[0, 0.62, 0.1, -0.5, 0], [0.18, 0.58, 0.05, -0.3, -0.5], [-0.18, 0.58, 0.05, -0.3, 0.5], [0.08, 0.6, -0.18, 0.4, -0.2], [-0.1, 0.58, -0.2, 0.5, 0.3],
-    [0.28, 0.45, -0.05, 0, -1.1], [-0.28, 0.45, -0.05, 0, 1.1], [0, 0.45, -0.34, 1.2, 0]];
-  for (const [x, y, z, rx, rz] of spikes) { const c = add(head, new THREE.ConeGeometry(0.11, 0.3, 7), hairM, x, y, z); c.rotation.set(rx, 0, rz); }
-  // headband
-  const band = add(head, new THREE.CylinderGeometry(0.395, 0.395, 0.1, 28, 1, true), bandM, 0, 0.36, -0.01); band.material.side = THREE.DoubleSide;
-  const tail = add(head, new THREE.BoxGeometry(0.06, 0.22, 0.03), bandM, 0.08, 0.26, -0.4); tail.rotation.z = 0.4;
+  const cone = (x, y, z, rx, rz, r = 0.11, h = 0.3) => { const c = add(head, new THREE.ConeGeometry(r, h, 7), hairM, x, y, z); c.rotation.set(rx, 0, rz); return c; };
+  let headband = true;
+  if (av.style === 'spiky') {
+    for (const [x, y, z, rx, rz] of [[0, 0.62, 0.1, -0.5, 0], [0.18, 0.58, 0.05, -0.3, -0.5], [-0.18, 0.58, 0.05, -0.3, 0.5], [0.08, 0.6, -0.18, 0.4, -0.2], [-0.1, 0.58, -0.2, 0.5, 0.3],
+      [0.28, 0.45, -0.05, 0, -1.1], [-0.28, 0.45, -0.05, 0, 1.1], [0, 0.45, -0.34, 1.2, 0]]) cone(x, y, z, rx, rz);
+  } else if (av.style === 'ponytail') {
+    const back = add(head, new THREE.SphereGeometry(0.4, 18, 14), hairM, 0, 0.2, -0.06); back.scale.set(1.02, 1.02, 0.95);
+    const tie = add(head, new THREE.TorusGeometry(0.07, 0.03, 6, 12), M.std(av.accent), 0, 0.42, -0.4); tie.rotation.x = 0.6;
+    const tailH = add(head, new THREE.CapsuleGeometry(0.1, 0.42, 4, 10), hairM, 0, 0.18, -0.55); tailH.rotation.x = 0.5;
+    const bang = add(head, new THREE.SphereGeometry(0.2, 12, 10), hairM, 0.12, 0.47, 0.22); bang.scale.set(1.3, 0.55, 0.7); bang.rotation.z = -0.4;
+  } else if (av.style === 'puffs') {
+    for (const sx of [-1, 1]) { add(head, new THREE.SphereGeometry(0.2, 14, 12), hairM, 0.3 * sx, 0.55, -0.05); add(head, new THREE.TorusGeometry(0.1, 0.03, 6, 12), M.std(av.accent), 0.22 * sx, 0.48, -0.03).rotation.y = Math.PI / 2; }
+    const back = add(head, new THREE.SphereGeometry(0.4, 18, 14), hairM, 0, 0.22, -0.07); back.scale.set(1.03, 1, 0.92);
+  } else if (av.style === 'hat') {
+    headband = false;
+    const back = add(head, new THREE.SphereGeometry(0.39, 18, 14), hairM, 0, 0.17, -0.07); back.scale.set(1.02, 0.95, 0.92);
+    const brim = add(head, new THREE.CylinderGeometry(0.66, 0.68, 0.05, 28), M.std(0xb07a3a, { roughness: 0.8 }), 0, 0.5, 0); brim.rotation.x = -0.12;
+    const crown = add(head, new THREE.CylinderGeometry(0.33, 0.4, 0.34, 20), M.std(0xc08a48, { roughness: 0.8 }), 0, 0.68, -0.02); crown.rotation.x = -0.12;
+    const hb = add(head, new THREE.CylinderGeometry(0.405, 0.405, 0.08, 20, 1, true), M.std(av.accent), 0, 0.56, -0.02); hb.rotation.x = -0.12; hb.material.side = THREE.DoubleSide;
+  } else if (av.style === 'bob') {
+    const bob = add(head, new THREE.SphereGeometry(0.43, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.6), hairM, 0, 0.21, -0.06); bob.scale.set(1.05, 1.05, 1.02); bob.rotation.x = -0.62;
+    for (const sx of [-1, 1]) { const side = add(head, new THREE.CapsuleGeometry(0.12, 0.2, 4, 10), hairM, 0.32 * sx, 0.05, 0.02); side.rotation.z = 0.15 * sx; }
+    const clip = add(head, new THREE.SphereGeometry(0.06, 10, 8), M.std(av.accent), 0.25, 0.46, 0.22);
+  }
+  if (headband) {
+    const band = add(head, new THREE.CylinderGeometry(0.405, 0.405, 0.1, 28, 1, true), bandM, 0, 0.36, -0.01); band.material.side = THREE.DoubleSide;
+    const tail = add(head, new THREE.BoxGeometry(0.06, 0.22, 0.03), bandM, 0.08, 0.26, -0.42); tail.rotation.z = 0.4;
+  }
   // face
   const eyes = [];
   for (const s of [-1, 1]) {

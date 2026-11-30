@@ -1,8 +1,9 @@
 // Feature popups shared by the lobby and the map: shop, quests, mail, star pass, outfits, settings, daily spin.
 import { h, modal, closeModal, goldButton, greenButton, toast, bar, fmt } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
-import { state, save, ENERGY_MAX, OUTFITS, QUEST_DEFS, questsToday, totalStars, canSpin, markSpun, resetSave } from '../state.js';
+import { AVATARS, state, save, ENERGY_MAX, OUTFITS, QUEST_DEFS, questsToday, totalStars, canSpin, markSpun, resetSave } from '../state.js';
 import { sfx, setAudioSettings } from '../audio.js';
+import { portrait } from '../three/portrait.js';
 
 let refresh = () => {};
 export function onEconomyChange(fn) { refresh = fn; }
@@ -92,6 +93,16 @@ export function openOutfits(onEquip) {
     return h('div', { class: 'list-item' }, sw, h('div', { class: 'grow' }, o.name), btn);
   })));
   document.querySelectorAll('.modal .btn-green svg').forEach((s) => { s.style.width = '20px'; s.style.height = '20px'; });
+}
+
+export function openAvatars(onPick) {
+  modal('CHOOSE YOUR HERO', h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: '10px', maxHeight: '62vh', overflowY: 'auto', padding: '2px' } },
+    AVATARS.map((a) => {
+      const sel = state.avatar === a.id;
+      const pic = h('div', { style: { width: '100%', aspectRatio: '1', borderRadius: '12px', overflow: 'hidden', border: `3px solid ${sel ? '#ffd23f' : 'rgba(255,255,255,.25)'}` } }, portrait(a.id, state.outfit, 128));
+      return h('button', { class: 'panel', style: { padding: '8px', cursor: 'pointer', color: '#fff', fontFamily: 'inherit', textAlign: 'center' }, onClick: () => { sfx.click(); state.avatar = a.id; save(); onPick && onPick(); openAvatars(onPick); } },
+        pic, h('div', { class: 'stroke', style: { marginTop: '6px', fontSize: '16px' } }, a.name), h('div', { class: 'sub', style: { fontSize: '11px', color: sel ? '#ffd23f' : '#b9cbe6' } }, sel ? 'SELECTED' : a.title));
+    })));
 }
 
 export function openSettings() {
