@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import { M, tex, mat } from './materials.js';
-import { roundBox } from './hero.js';
+import { roundBox } from './hero-basic.js';
 
 // Shared low-poly cartoon props for every scene.
 const G = {}; // shared geometries
 function geo(key, make) { if (!G[key]) { G[key] = make(); G[key].userData.shared = true; } return G[key]; }
 const mesh = (g, m, cast = true, recv = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = recv; return o; };
+
+// Box whose texture keeps its scale instead of stretching across long sides.
+function tileBox(w, h, d, unit = 2.4) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0] / unit, uv.getY(i) * dims[f][1] / unit); }
+  return g;
+}
 
 function leafGeo() {
   return geo('leaf', () => {
@@ -53,9 +60,10 @@ export function fern(s = 1) {
   return g;
 }
 
-export function bush(s = 1, color = 0x3f9a2e) {
-  const g = new THREE.Group(); const m = M.std(color, { roughness: 0.85 });
-  for (let i = 0; i < 4; i++) { const b = mesh(geo('bush', () => new THREE.IcosahedronGeometry(0.5, 1)), m); b.position.set((Math.random() - .5) * 0.7 * s, 0.3 * s, (Math.random() - .5) * 0.7 * s); b.scale.setScalar(s * (0.7 + Math.random() * 0.5)); g.add(b); }
+export function bush(s = 1, color = 0x4da832) {
+  const g = new THREE.Group(), c = new THREE.Color(color), lo = M.std(c.clone().multiplyScalar(0.62).getHex(), { roughness: 0.9 }), hi = M.std(color, { roughness: 0.85 });
+  const ball = () => geo('bush', () => { const x = new THREE.IcosahedronGeometry(0.5, 2), p = x.attributes.position; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i), k = 1 + 0.09 * Math.sin(v.x * 17) * Math.cos(v.y * 15 + v.z * 13); p.setXYZ(i, v.x * k, v.y * k, v.z * k); } x.computeVertexNormals(); return x; });
+  for (let i = 0; i < 5; i++) { const a = i * 1.3, up = i > 2, b = mesh(ball(), up ? hi : lo); b.position.set(Math.cos(a) * 0.36 * s * (up ? 0.6 : 1), (up ? 0.5 : 0.24) * s, Math.sin(a) * 0.36 * s * (up ? 0.6 : 1)); b.scale.setScalar(s * (0.72 + Math.random() * 0.4)); g.add(b); }
   return g;
 }
 
@@ -77,24 +85,65 @@ export function pine(h = 3, snowy = true) {
   g.scale.setScalar(h / 3); return g;
 }
 
+export function maple(h = 4) {
+  const g = new THREE.Group(), cols = [0xe8792a, 0xd8482a, 0xf0b030, 0xc8602a], c = cols[Math.floor(Math.random() * 4)];
+  const tr = mesh(geo('mtrunk', () => new THREE.CylinderGeometry(0.1, 0.2, 1, 7)), M.std(0x6a4328, { roughness: 0.95 })); tr.scale.set(1, h * 0.55, 1); tr.position.y = h * 0.27; g.add(tr);
+  for (const s of [-1, 1]) { const b = mesh(geo('mbranch', () => new THREE.CylinderGeometry(0.04, 0.08, 1, 5)), M.std(0x6a4328, { roughness: 0.95 })); b.scale.y = h * 0.25; b.position.set(s * 0.28, h * 0.52, 0); b.rotation.z = -s * 0.7; g.add(b); }
+  const lobes = [[0, 0.8, 0, 1.15], [0.62, 0.66, 0.1, 0.85], [-0.6, 0.68, -0.12, 0.9], [0.1, 0.66, 0.6, 0.8], [-0.1, 0.98, -0.1, 0.8]];
+  for (const [x, y, z, r] of lobes) { const b = bush(1, c); const m = b.children; const k = m[3] || m[0]; const o = mesh(k.geometry, y > 0.75 ? k.material : m[0].material); o.position.set(x * h * 0.24, y * h, z * h * 0.24); o.scale.setScalar(r * h * 0.42); g.add(o); }
+  return g;
+}
+export function crystals(s = 1) {
+  const g = new THREE.Group(), cols = [0x8f6bff, 0x5ad0ff, 0xff7ae0];
+  const cg = () => geo('shard', () => { const a = new THREE.CylinderGeometry(0.2, 0.26, 1, 6); a.translate(0, 0.5, 0); const p = a.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) { p.setX(i, p.getX(i) * 0.25); p.setZ(i, p.getZ(i) * 0.25); p.setY(i, 1.25); } a.computeVertexNormals(); return a; });
+  const c = cols[Math.floor(Math.random() * 3)], m = M.std(c, { emissive: c, emissiveIntensity: 0.35, roughness: 0.15, flatShading: true });
+  for (let i = 0; i < 5; i++) { const a = i * 1.35, k = i ? 0.4 + Math.random() * 0.5 : 1.25, o = mesh(cg(), m); o.position.set(i ? Math.cos(a) * 0.3 : 0, -0.05, i ? Math.sin(a) * 0.3 : 0); o.rotation.set(i ? Math.sin(a) * 0.45 : 0, a, i ? -Math.cos(a) * 0.45 : 0.05); o.scale.set(0.9, k * 1.1, 0.9); g.add(o); }
+  g.scale.setScalar(s); return g;
+}
+export function cactus(s = 1) {
+  const g = new THREE.Group(), m = M.std(0x4f8f45, { roughness: 0.85 });
+  const cap = (r, h) => geo(`cac${r}${h}`, () => { const x = new THREE.CapsuleGeometry(r, h, 5, 14), p = x.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.09 * Math.cos(Math.atan2(p.getZ(i), p.getX(i)) * 7); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } x.computeVertexNormals(); return x; });
+  const b = mesh(cap(0.24, 1.5), m); b.position.y = 0.95; g.add(b);
+  for (const [sx, y, h] of [[-1, 0.85, 0.55], [1, 1.15, 0.4]]) { const a = mesh(cap(0.13, 0.3), m); a.rotation.z = Math.PI / 2; a.position.set(sx * 0.34, y, 0); g.add(a); const u = mesh(cap(0.13, h), m); u.position.set(sx * 0.54, y + h / 2 + 0.08, 0); g.add(u); }
+  const f = mesh(geo('cflower', () => new THREE.IcosahedronGeometry(0.12, 1)), M.std(0xff6a9a)); f.position.y = 1.98; g.add(f);
+  g.scale.setScalar(s); return g;
+}
+export function mushroom(s = 1) {
+  const g = new THREE.Group(), cols = [0x5ae0c0, 0xb07aff, 0xff9a5a], c = cols[Math.floor(Math.random() * 3)];
+  for (const [x, z, k] of [[0, 0, 1], [0.42, 0.2, 0.55], [-0.35, 0.3, 0.42]]) {
+    const st = mesh(geo('mstem', () => new THREE.CylinderGeometry(0.1, 0.16, 1, 9)), M.std(0xe8dcc0)); st.scale.setScalar(k); st.position.set(x, 0.5 * k, z); g.add(st);
+    const cp = mesh(geo('mcap', () => new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.52)), M.std(c, { emissive: c, emissiveIntensity: 0.4, roughness: 0.4 })); cp.scale.set(k, k * 0.8, k); cp.position.set(x, 0.92 * k, z); g.add(cp);
+    for (let i = 0; i < 4; i++) { const a = i * 1.7, d = mesh(geo('mdot', () => new THREE.SphereGeometry(0.06, 6, 5)), M.std(0xfffbe8), false); d.scale.setScalar(k); d.position.set(x + Math.cos(a) * 0.3 * k, (0.92 + 0.31) * k, z + Math.sin(a) * 0.3 * k); g.add(d); }
+  }
+  g.scale.setScalar(s); return g;
+}
+
 export function temple(scale = 1) {
   const g = new THREE.Group();
-  const stone = M.tex('stone', 1);
+  const stone = M.tex('stone', 1), trim = M.std(0xd9c48e, { roughness: 0.8 }), moss = M.std(0x5fae3a, { roughness: 0.9 }), mossD = M.std(0x3f8a2a, { roughness: 0.9 });
   const steps = 5;
   for (let i = 0; i < steps; i++) {
-    const w = 8 - i * 1.3;
-    const b = mesh(new THREE.BoxGeometry(w, 1.1, w), stone, true, true); b.position.y = 0.55 + i * 1.1; g.add(b);
+    const w = 8 - i * 1.3, y = i * 1.1;
+    const b = mesh(tileBox(w, 1.1, w), stone, true, true); b.position.y = y + 0.55; g.add(b);
+    const lip = mesh(new THREE.BoxGeometry(w + 0.22, 0.18, w + 0.22), trim, true, true); lip.position.y = y + 1.03; g.add(lip);
+    if (i < steps - 1) for (const s of [-1, 1]) { // moss carpets hanging over the ledges
+      const x = s * (w / 2 - 0.7 - i * 0.12);
+      for (let k = 0; k < 4; k++) { const v = mesh(geo('mossb', () => new THREE.IcosahedronGeometry(0.3, 1)), k % 2 ? moss : mossD, false); v.position.set(x - s * k * 0.26, y + 1.02 - (k === 1 ? 0.34 : k === 2 ? 0.16 : 0), w / 2 + 0.06); v.scale.set(1, k === 1 ? 1.3 : 0.7, 0.45); g.add(v); }
+    }
   }
-  // stairs
-  for (let i = 0; i < 11; i++) { const s = mesh(new THREE.BoxGeometry(1.8, 0.5, 0.6), stone, false, true); s.position.set(0, 0.25 + i * 0.5, 4 - i * 0.28); g.add(s); }
-  // shrine on top
   const top = steps * 1.1;
-  const sh = mesh(new THREE.BoxGeometry(2.4, 1.8, 2.4), stone); sh.position.y = top + 0.9; g.add(sh);
-  const roof = mesh(new THREE.ConeGeometry(1.9, 1.2, 4), stone); roof.position.y = top + 2.4; roof.rotation.y = Math.PI / 4; g.add(roof);
-  const door = mesh(new THREE.BoxGeometry(0.9, 1.2, 0.1), M.std(0x1a120a)); door.position.set(0, top + 0.6, 1.21); g.add(door);
-  const sun = relic(); sun.scale.setScalar(0.7); sun.position.set(0, top + 1.55, 1.25); g.add(sun);
-  // moss/vines
-  for (let i = 0; i < 6; i++) { const v = bush(0.5, 0x3d8a2a); v.position.set((Math.random() - .5) * 7, Math.random() * 3, 3.6 - Math.random() * 2); g.add(v); }
+  // grand stair with side rails
+  const n = 14;
+  for (let i = 0; i < n; i++) { const k = i / (n - 1), s = mesh(tileBox(1.9, 0.45, 0.6), i % 2 ? trim : stone, false, true); s.position.set(0, 0.2 + k * (top - 0.4), 4.7 - k * 3.2); g.add(s); }
+  for (const s of [-1, 1]) { const len = Math.hypot(top, 3.2) + 0.4, r = mesh(new THREE.BoxGeometry(0.34, 0.5, len), trim); r.position.set(s * 1.12, top / 2 + 0.1, 3.1); r.rotation.x = Math.atan2(top, 3.2); g.add(r); }
+  // shrine: columns, glowing doorway, stepped roof with a gold crown
+  const sh = mesh(tileBox(2.4, 1.8, 2.4), stone); sh.position.y = top + 0.9; g.add(sh);
+  for (const x of [-1.05, 1.05]) { const c = mesh(new THREE.CylinderGeometry(0.17, 0.2, 1.8, 10), trim); c.position.set(x, top + 0.9, 1.3); g.add(c); }
+  for (let i = 0; i < 3; i++) { const r = mesh(new THREE.BoxGeometry(3 - i * 0.75, 0.34, 3 - i * 0.75), i % 2 ? stone : trim); r.position.y = top + 1.95 + i * 0.34; g.add(r); }
+  const door = mesh(new THREE.BoxGeometry(0.95, 1.25, 0.1), M.std(0x1c0e06), false); door.position.set(0, top + 0.62, 1.21); g.add(door);
+  const inner = mesh(new THREE.PlaneGeometry(0.95, 1.1), mat('doorGlow', () => new THREE.MeshBasicMaterial({ map: tex('glow'), color: 0xffa040, transparent: true, depthWrite: false })), false); inner.position.set(0, top + 0.5, 1.28); g.add(inner);
+  const sun = relic(); sun.scale.setScalar(0.95); sun.position.set(0, top + 3.15, 0.6); g.add(sun);
+  for (let i = 0; i < 6; i++) { const v = bush(0.55, 0x4d9a30); const s = i % 2 ? 1 : -1; v.position.set(s * (2.2 + Math.random() * 1.8), i < 2 ? 1.1 : 0, i < 2 ? 3 : 4.2 + Math.random() * 0.4); g.add(v); }
   g.scale.setScalar(scale);
   return g;
 }
@@ -124,7 +173,7 @@ export function chest(kind = 'wood') {
 
 export function coin() {
   const c = mesh(geo('coin', () => new THREE.CylinderGeometry(0.28, 0.28, 0.07, 18).rotateX(Math.PI / 2)), M.gold(), false);
-  const star = mesh(geo('coinstar', () => new THREE.CylinderGeometry(0.16, 0.16, 0.09, 5).rotateX(Math.PI / 2)), mat('coinIn', () => new THREE.MeshStandardMaterial({ color: 0xfff0a0, metalness: 0.4, roughness: 0.3, emissive: 0x7a5000, emissiveIntensity: 0.4 })), false);
+  const star = mesh(geo('coinstar', () => new THREE.CylinderGeometry(0.16, 0.16, 0.09, 5).rotateX(Math.PI / 2)), M.std(0xfff2a8, { emissive: 0xffb020, emissiveIntensity: 0.55, roughness: 0.4 }), false);
   c.add(star); return c;
 }
 
@@ -317,10 +366,12 @@ export function cloudSprite(s = 6) {
 }
 
 export function water(size, color, kind = 'water') {
-  const t = tex(kind === 'lava' ? 'lava' : 'water').clone(); t.needsUpdate = true; t.repeat.set(size / 10, size / 10);
+  const flat = kind === 'sand' || kind === 'cloud';
+  const t = tex(kind === 'lava' ? 'lava' : kind === 'sand' ? 'sand' : kind === 'cloud' ? 'cloudsea' : 'water').clone(); t.needsUpdate = true; t.repeat.set(size / 10, size / 10);
   const m = kind === 'lava'
     ? new THREE.MeshBasicMaterial({ map: t, color: 0xffffff })
-    : new THREE.MeshStandardMaterial({ map: t, color, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.92 });
+    : flat ? new THREE.MeshStandardMaterial({ map: t, color, roughness: 1, emissive: color, emissiveIntensity: kind === 'cloud' ? 0.25 : 0.05 })
+    : new THREE.MeshStandardMaterial({ map: t, color, roughness: 0.35, metalness: 0, transparent: true, opacity: 0.95, emissive: color, emissiveIntensity: 0.12 });
   const p = new THREE.Mesh(new THREE.PlaneGeometry(size, size, 1, 1), m); p.rotation.x = -Math.PI / 2; p.receiveShadow = kind !== 'lava';
   p.userData.scroll = t;
   return p;

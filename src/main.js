@@ -1,33 +1,11 @@
 import './styles.css';
-// Diagnostics: log every shader before the GPU driver compiles it (visible in Android logcat).
-(() => {
-  const P = (window.WebGL2RenderingContext || window.WebGLRenderingContext).prototype;
-  const orig = P.compileShader; let n = 0;
-  P.compileShader = function (sh) {
-    try {
-      const src = this.getShaderSource(sh) || '';
-      const defs = (src.match(/#define [A-Z_0-9]+/g) || []).map((d) => d.slice(8)).filter((d) => !/^(SHADER_|PRECISION|HIGH|GAMMA|LINEAR|SRGB|USE_FOG$)/.test(d)).slice(0, 40).join(',');
-      const kind = this.getShaderParameter(sh, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'VS' : 'FS';
-      console.log(`SQPROBE ${++n} ${kind} ${src.length} ${defs}`);
-      try { localStorage.setItem('sq_last_shader', `${n} ${kind} ${src.length} ${defs}`); } catch (e) { /* ignore */ }
-    } catch (e) { /* ignore */ }
-    return orig.call(this, sh);
-  };
-})();
-// If the previous launch died while compiling a shader, show which one (read by the test device).
-try {
-  const last = localStorage.getItem('sq_last_shader'), ok = localStorage.getItem('sq_render_ok');
-  if (last && !ok) { const d = document.createElement('div'); d.id = 'sq-diag'; d.textContent = 'CRASHED-ON: ' + last; d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#000;color:#0f0;font:11px monospace;padding:4px;word-break:break-all'; document.body.append(d); }
-  localStorage.removeItem('sq_render_ok');
-  setTimeout(() => { try { localStorage.setItem('sq_render_ok', '1'); } catch (e) { /* ignore */ } }, 8000);
-} catch (e) { /* ignore */ }
-
 import { mountMenu } from './screens/menu.js';
 import { mountLobby } from './screens/lobby.js';
 import { mountMap } from './screens/map.js';
 import { mountGame } from './game/game.js';
 import { closeModal } from './ui/components.js';
 import { state, tickEnergy } from './state.js';
+import { loadHeroes } from './three/hero.js';
 import { setAudioSettings, stopMusic, playMusic, resumeMusic } from './audio.js';
 
 const ui = document.getElementById('ui');
@@ -67,4 +45,9 @@ pushGuard();
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); else resumeMusic(); });
 window.__go = go; // used by automated tests
 let qs; try { qs = new URLSearchParams(location.search); } catch (e) { qs = new URLSearchParams(''); }
-go(qs.get('screen') || 'menu', { island: Number(qs.get('island') || 0), endless: Number(qs.get('endless') || 0) });
+const start = () => go(qs.get('screen') || 'menu', { stage: Number(qs.get('stage') || 0), endless: Number(qs.get('endless') || 0) });
+
+// Characters load once behind a short loading screen; if a file is missing the game still starts with simple heroes.
+const fill = document.createElement('i'), boot = document.createElement('div'); boot.className = 'boot';
+boot.innerHTML = '<b>SUNSTONE QUEST</b><span></span>'; boot.querySelector('span').append(fill); document.getElementById('app').append(boot);
+loadHeroes((k) => { fill.style.width = `${Math.round(k * 100)}%`; }).catch((e) => console.warn('heroes', e)).then(() => { start(); setTimeout(() => boot.remove(), 350); });

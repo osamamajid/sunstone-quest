@@ -2,10 +2,11 @@
 // (gaps, logs, rafts, fire, puzzles, climbs...) with randomized parameters, theme, time of day,
 // decoration and name. A signature of each stage is remembered so no layout ever repeats.
 import { THEMES } from '../three/materials.js';
-import { state, save } from '../state.js';
+import { state, save, ISLANDS, PER_WORLD } from '../state.js';
+import { LEVELS } from './levels.js';
 
-const THEME_KEYS = ['sand', 'jungle', 'pirate', 'volcano', 'frost'];
-const ENEMY = { sand: ['snake', 'beetle'], jungle: ['snake', 'beetle'], pirate: ['crab'], volcano: ['slime'], frost: ['frost'] };
+const THEME_KEYS = ['sand', 'jungle', 'pirate', 'volcano', 'frost', 'autumn', 'crystal', 'desert', 'swamp', 'sky'];
+const ENEMY = { sand: ['snake', 'beetle'], jungle: ['snake', 'beetle'], pirate: ['crab'], volcano: ['slime'], frost: ['frost'], autumn: ['beetle', 'snake'], crystal: ['frost', 'beetle'], desert: ['snake', 'crab'], swamp: ['snake', 'slime'], sky: ['frost', 'beetle'] };
 
 const WORDS = {
   sand: { a: ['Golden', 'Sunbaked', 'Amber', 'Hidden', 'Whispering', 'Shimmering', 'Forgotten'], b: ['Dunes', 'Oasis', 'Ruins', 'Steps', 'Shrine', 'Causeway', 'Atoll'] },
@@ -13,6 +14,11 @@ const WORDS = {
   pirate: { a: ['Sunken', 'Stormy', 'Cutlass', 'Coral', 'Rusty', 'Smuggler\'s', 'Lantern'], b: ['Cove', 'Docks', 'Reef', 'Harbor', 'Shipwreck', 'Lagoon', 'Wharf'] },
   volcano: { a: ['Molten', 'Ember', 'Scorched', 'Obsidian', 'Smoldering', 'Crimson', 'Ashen'], b: ['Forge', 'Caldera', 'Crater', 'Keep', 'Vents', 'Bastion', 'Pits'] },
   frost: { a: ['Frozen', 'Glacial', 'Crystal', 'Howling', 'Silver', 'Snowy', 'Aurora'], b: ['Peaks', 'Pass', 'Summit', 'Cliffs', 'Ridge', 'Spires', 'Cavern'] },
+  autumn: { a: ['Amber', 'Rustling', 'Copper', 'Harvest', 'Fading', 'Golden', 'Russet'], b: ['Grove', 'Trail', 'Hollow', 'Orchard', 'Glade', 'Bridge', 'Thicket'] },
+  crystal: { a: ['Violet', 'Gleaming', 'Prism', 'Echoing', 'Starlit', 'Shattered', 'Humming'], b: ['Grotto', 'Vault', 'Geode', 'Tunnel', 'Chasm', 'Gallery', 'Deep'] },
+  desert: { a: ['Scorching', 'Buried', 'Crimson', 'Wandering', 'Silent', 'Copper', 'Lost'], b: ['Canyon', 'Mesa', 'Caravan', 'Tomb', 'Dunes', 'Outpost', 'Arches'] },
+  swamp: { a: ['Murky', 'Firefly', 'Sunken', 'Whispering', 'Moonlit', 'Gloomy', 'Tangled'], b: ['Bog', 'Marsh', 'Mire', 'Bayou', 'Fen', 'Roots', 'Crossing'] },
+  sky: { a: ['Floating', 'Radiant', 'Cloudtop', 'Celestial', 'Windswept', 'Marble', 'Eternal'], b: ['Stairway', 'Gardens', 'Bridges', 'Spire', 'Terrace', 'Sanctum', 'Gate'] },
 };
 
 const TIMES = {
@@ -133,7 +139,7 @@ const SEG = {
 };
 
 const POOL = ['gap', 'logs', 'fallers', 'rafts', 'fire', 'barrels', 'spikes', 'vine', 'elevator', 'levers', 'crate', 'arena', 'runway', 'stepsDown'];
-const THEME_WEIGHT = { fire: { volcano: 3 }, barrels: { pirate: 2 }, rafts: { pirate: 2, sand: 1.5 }, logs: { jungle: 2, frost: 1.5 }, vine: { jungle: 1.5 } };
+const THEME_WEIGHT = { fire: { volcano: 3, desert: 2 }, barrels: { pirate: 2, desert: 1.6 }, rafts: { pirate: 2, sand: 1.5, swamp: 2 }, logs: { jungle: 2, frost: 1.5, autumn: 2.2 }, vine: { jungle: 1.5, swamp: 1.6 }, fallers: { crystal: 2, sky: 2.4 }, elevator: { sky: 2.4, crystal: 1.6 }, crate: { crystal: 1.5 }, spikes: { desert: 1.6, crystal: 1.5 }, arena: { swamp: 1.6 } };
 
 function plan(seed, n) {
   const r = mulberry(seed);
@@ -173,7 +179,12 @@ export function expedition(n) {
     E.sigs.push(signature(plan(seed, n))); if (E.sigs.length > 400) E.sigs.splice(0, E.sigs.length - 400);
     save();
   }
-  const p = plan(seed, n);
+  const p = plan(seed, n), { th, tod, build, marks } = realize(p, seed);
+  return { theme: th, themeKey: p.theme, name: p.name, subtitle: `Expedition ${n} • ${tod.label}`, build, marks, segments: p.types.length };
+}
+
+// Turns a plan into a theme (with its time of day) and a build function.
+function realize(p, seed) {
   const base = THEMES[p.theme], tod = TIMES[p.time];
   const th = { ...base, seed: seed & 0x7fffffff };
   if (tod.mix) {
@@ -181,8 +192,8 @@ export function expedition(n) {
     th.fog = mixHex(hex(base.fog), hex(tod.fog), tod.mix);
     th.sun = tod.sunCol;
   }
-  th.sunScale = tod.sun;
-  th.topTint = [0xffffff, 0xf0ffe0, 0xfff2dc, 0xe8f4ff][Math.floor(p.r() * 4)];
+  th.sunScale = tod.sun * (base.sunScale || 1);
+  if (!base.topTint) th.topTint = [0xffffff, 0xf0ffe0, 0xfff2dc, 0xe8f4ff][Math.floor(p.r() * 4)];
 
   const marks = [];
   const build = (B) => {
@@ -209,9 +220,51 @@ export function expedition(n) {
     for (let k = 0; k < 2 + Math.floor(r() * 3); k++) {
       const s = r() < 0.5 ? -1 : 1, zz = -10 - r() * Math.abs(c.z);
       if (p.theme === 'pirate' && r() < 0.6) B.deco('ship', s * (11 + r() * 5), zz, -1.5, 1, r() * 6);
-      else if (p.theme !== 'volcano' && r() < 0.5) B.deco('waterfall', s * (8 + r() * 3), zz, -1.5, 1.2 + r() * 0.6, -s * 0.5);
+      else if (!['volcano', 'crystal', 'desert', 'sky'].includes(p.theme) && r() < 0.5) B.deco('waterfall', s * (8 + r() * 3), zz, -1.5, 1.2 + r() * 0.6, -s * 0.5);
       else B.deco('temple', s * (16 + r() * 6), zz, -1.5, 0.6 + r() * 0.5, r() * 6);
     }
   };
-  return { theme: th, themeKey: p.theme, name: p.name, subtitle: `Expedition ${n} • ${tod.label}`, build, marks, segments: p.types.length };
+  return { th, tod, build, marks };
+}
+
+// ---------- the campaign: 100 fixed stages, the same for every player ----------
+// New mechanics open up a few stages at a time, so the first world stays gentle.
+const OPENS = { runway: 0, gap: 0, spikes: 0, arena: 1, vine: 2, rafts: 2, levers: 3, fallers: 4, stepsDown: 4, logs: 5, crate: 6, elevator: 8, barrels: 12, fire: 14 };
+const table = []; const seen = new Set();
+function planStage(s, seed) {
+  const r = mulberry(seed), w = Math.floor(s / PER_WORLD), k = s % PER_WORLD, theme = ISLANDS[w].theme;
+  const time = k === PER_WORLD - 1 ? 'dusk' : ['day', 'day', 'golden', 'day', 'misty', 'golden', 'day', 'dusk', 'misty'][k];
+  const diff = Math.min(6, s / 16 + k * 0.06), count = Math.min(13, 4 + Math.floor(s / 13) + Math.floor(k / 4));
+  const pool = POOL.filter((t) => OPENS[t] <= s), types = []; let last = null, prev = null;
+  for (let i = 0; i < count; i++) {
+    let t, guard = 0;
+    do {
+      const ws = pool.map((q) => ((THEME_WEIGHT[q] && THEME_WEIGHT[q][theme]) || 1) * (q === 'runway' ? 0.5 : 1)); let x = r() * ws.reduce((a, b) => a + b, 0); t = pool[0];
+      for (let j = 0; j < pool.length; j++) { x -= ws[j]; if (x <= 0) { t = pool[j]; break; } }
+      guard++;
+    } while ((t === last || (pool.length > 4 && t === prev) || (i === 0 && ['levers', 'crate', 'stepsDown'].includes(t))) && guard < 30);
+    types.push(t); prev = last; last = t;
+  }
+  if (k === PER_WORLD - 1) types.push('arena', 'gap', 'arena'); // each world ends with a gauntlet
+  return { theme, time, diff, types, r, name: `${pick(r, WORDS[theme].a)} ${pick(r, WORDS[theme].b)}` };
+}
+function stageSeed(s) {
+  for (let i = table.length; i <= s; i++) { // chosen in order, so no two stages ever share a layout or a name within a world
+    let seed = 0;
+    for (let k = 0; k < 400; k++) {
+      seed = (Math.imul(i + 1, 2654435761) + k * 40503) >>> 0; const p = planStage(i, seed), a = p.types.join(','), b = `${p.theme}|${p.name}`;
+      if (!seen.has(a) && !seen.has(b)) { seen.add(a); seen.add(b); break; }
+    }
+    table.push(seed);
+  }
+  return table[s];
+}
+export function stageName(s) { const w = Math.floor(s / PER_WORLD); return s % PER_WORLD === 0 && LEVELS[w] ? ISLANDS[w].name : planStage(s, stageSeed(s)).name.toUpperCase(); }
+
+/** Campaign stage s (0..99): the first stage of the five original worlds is hand-built, the rest come from fixed seeds. */
+export function campaign(s) {
+  const w = Math.floor(s / PER_WORLD), k = s % PER_WORLD, isl = ISLANDS[w];
+  if (k === 0 && LEVELS[w]) return { theme: isl.theme, name: isl.name, build: LEVELS[w], marks: [] };
+  const seed = stageSeed(s), p = planStage(s, seed), { th, build, marks } = realize(p, seed);
+  return { theme: th, name: p.name, build, marks, segments: p.types.length };
 }

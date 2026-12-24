@@ -5,20 +5,20 @@ import { renderer, setView, size, disposeScene } from '../three/renderer.js';
 import { skyTexture } from '../three/materials.js';
 import { createHero } from '../three/hero.js';
 import { water, cloudSprite } from '../three/props.js';
+import { createParticles, ambient, tickWind, skyline } from '../three/fx.js';
 import { createWorld } from './world.js';
-import { LEVELS } from './levels.js';
-import { expedition } from './procgen.js';
+import { expedition, campaign } from './procgen.js';
 import { createInput } from './input.js';
-import { state, save, ISLANDS, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
+import { state, save, ISLANDS, PER_WORLD, STAGES, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
 import { sfx, playMusic } from '../audio.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const HW = 0.3, HH = 1.55;
 const RUN = 6.2, ACCEL = 40, AIR_ACCEL = 18, GRAV = 26, JUMP = 9.6, CLIMB = 3.2;
 
-export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
+export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
   const exp = endless ? expedition(endless) : null;
-  const isl = exp ? { name: exp.name, theme: exp.theme } : ISLANDS[island];
+  const isl = exp || campaign(stage);
   const scene = new THREE.Scene();
   const { B, W } = createWorld(scene, isl.theme);
   const th = W.theme;
@@ -27,15 +27,20 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
   const { w, h: hh } = size();
   const camera = new THREE.PerspectiveCamera(60, w / hh, 0.1, 220);
 
-  scene.add(new THREE.HemisphereLight(th.amb, th.groundCol, 1.25));
-  const sun = new THREE.DirectionalLight(th.sun, 2.3 * (th.sunScale || 1)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  scene.add(new THREE.HemisphereLight(th.amb, th.groundCol, 1.15));
+  const sun = new THREE.DirectionalLight(th.sun, 3.0 * (th.sunScale || 1)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 }); sun.shadow.bias = -0.0008;
   scene.add(sun); scene.add(sun.target);
 
+  const rim = new THREE.DirectionalLight(th.kill === 'lava' ? 0xff7a30 : 0xffe9b8, 1.7 * (th.sunScale || 1)); rim.position.set(-6, 7, -12); scene.add(rim); scene.add(rim.target);
+  const sky = skyline(scene, { fog: th.fog, tint: th.ridge ? th.ridge : th.kill === 'lava' ? 0x3a1218 : th.ground === 'snow' ? 0x7fa4d0 : 0x4f9a86, sun: th.sun });
+  const fx = createParticles(scene), motes = ambient(fx, th.motes ? th.motes : th.kill === 'lava' ? 'volcano' : th.ground === 'snow' ? 'frost' : 'jungle');
+  const dustCol = th.ground === 'snow' ? 0xffffff : th.ground === 'basalt' ? 0x8a7470 : 0xf0dfb4;
+  let shake = 0, hitStop = 0, stepT = 0, fallV = 0;
   const sea = water(420, th.water, th.kill); sea.position.y = -1.5; scene.add(sea);
   for (let i = 0; i < 9; i++) { const c = cloudSprite(12); c.position.set(-60 + i * 15, 22 + Math.random() * 8, -60 - Math.random() * 60); scene.add(c); }
 
-  if (exp) exp.build(B); else LEVELS[island](B);
+  isl.build(B);
   const courseLen = Math.abs(W.chest ? W.chest.pos.z : 100);
   B.backdrop(courseLen);
   W.finish();
@@ -59,11 +64,11 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
     h('div', { class: 'hud-top' }, heartsEl,
       h('div', { class: 'counter' }, icon('coin', 'ic'), coinsEl),
       h('div', { class: 'counter' }, icon('gem', 'ic'), gemsEl),
-      relicEl,
       h('button', { class: 'wood-btn pause-btn', html: icon('pause').outerHTML, onClick: () => { sfx.click(); pause(); } })),
     prompt);
   ui.append(hud);
   const input = createInput(hud, renderer.domElement);
+  const progFill = h('i'); hud.append(h('div', { class: 'stage-row' }, h('div', { class: 'stage-bar' }, progFill), relicEl));
   function drawHud() {
     heartsEl.innerHTML = ''; for (let i = 0; i < 3; i++) { const s = icon('heart'); if (i >= P.hearts) s.classList.add('off'); heartsEl.append(s); }
     relicEl.innerHTML = ''; for (let i = 0; i < 3; i++) { const s = icon('relic'); if (i >= stats.relics) s.classList.add('off'); relicEl.append(s); }
@@ -73,7 +78,7 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
   let promptT = 0;
   function say(text, secs = 3) { prompt.textContent = text; prompt.style.display = ''; promptT = secs; }
   function banner(text) { const b = h('div', { class: 'banner' }, text); hud.append(b); setTimeout(() => b.remove(), 1500); }
-  say(exp ? `${exp.subtitle}: ${exp.name}` : `${island + 1}. ${isl.name}`, 2.6);
+  say(exp ? `${exp.subtitle}: ${exp.name}` : `STAGE ${stage + 1} • ${isl.name}`, 2.6);
   playMusic(th.music, th.root);
 
   // ---------- collision helpers ----------
@@ -94,7 +99,7 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
       if (!s.active || !overlap(p, s)) continue;
       // step up small ledges
       const rise = s.max.y - p.y;
-      if (P.grounded && rise > 0 && rise <= 0.42) {
+      if ((P.grounded || (P.coyote > 0 && P.vel.y <= 0)) && rise > 0 && rise <= 0.42) { // also forgives tiny gaps while running
         const old = p.y; p.y = s.max.y + 0.001; let ok = true;
         for (const o of W.solids) if (o.active && o !== s && overlap(p, o)) { ok = false; break; }
         if (ok) continue; p.y = old;
@@ -128,14 +133,14 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
   // ---------- damage / respawn ----------
   function hurt(from) {
     if (P.inv > 0 || finished) return;
-    P.hearts--; stats.hits++; P.inv = 1.3; hero.hurt(); sfx.hurt(); drawHud();
+    P.hearts--; stats.hits++; P.inv = 1.3; hero.hurt(); hero.squash(-3); shake = 0.5; hitStop = 0.06; fx.hit(V(P.pos.x, P.pos.y + 1, P.pos.z)); sfx.hurt(); drawHud();
     dmg.classList.add('on'); setTimeout(() => dmg.classList.remove('on'), 60);
     if (from) { const k = V(P.pos.x - from.x, 0, P.pos.z - from.z); if (k.lengthSq() < 1e-4) k.set(0, 0, 1); k.normalize().multiplyScalar(7); P.vel.x = k.x; P.vel.z = k.z; }
     P.vel.y = 7; P.noCut = 0.4; P.climb = null;
     if (P.hearts <= 0) fail();
   }
   function fell() {
-    sfx.splash(); P.hearts--; stats.hits++; drawHud();
+    sfx.splash(); fx.splash(V(P.pos.x, -1.3, P.pos.z), th.kill === 'lava'); shake = 0.35; P.hearts--; stats.hits++; drawHud();
     if (P.hearts <= 0) { fail(); return; }
     P.pos.copy(respawn); P.pos.y += 0.05; P.vel.set(0, 0, 0); P.inv = 1.3; hero.hurt(); P.climb = null;
   }
@@ -219,14 +224,16 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
       P.vel.x += THREE.MathUtils.clamp(tvx - P.vel.x, -acc * dt, acc * dt);
       P.vel.z += THREE.MathUtils.clamp(tvz - P.vel.z, -acc * dt, acc * dt);
       if (wantLen > 0.1) P.facing = lerpAngle(P.facing, Math.atan2(want.x, want.z), Math.min(1, dt * 14));
-      if (P.buffer > 0 && P.coyote > 0) { P.vel.y = JUMP; P.buffer = 0; P.coyote = 0; P.grounded = false; P.ground = null; sfx.jump(); }
+      if (P.buffer > 0 && P.coyote > 0) { P.vel.y = JUMP; P.buffer = 0; P.coyote = 0; P.grounded = false; P.ground = null; hero.squash(3.4); fx.dust(P.pos, 6, dustCol); sfx.jump(); }
       P.noCut = (P.noCut || 0) - dt;
       if (!inp.jumpHeld && P.vel.y > 3 && P.noCut <= 0) P.vel.y -= GRAV * 1.2 * dt; // short hop
       P.vel.y -= GRAV * dt; P.vel.y = Math.max(P.vel.y, -22);
       const sub = Math.ceil(Math.max(Math.abs(P.vel.x), Math.abs(P.vel.z), Math.abs(P.vel.y)) * dt / 0.25) || 1;
+      fallV = P.vel.y;
       for (let i = 0; i < sub; i++) { moveAxis('x', P.vel.x * dt / sub); moveAxis('z', P.vel.z * dt / sub); moveY(P.vel.y * dt / sub); }
-      if (P.grounded && !P.wasGrounded) sfx.land();
+      if (P.grounded && !P.wasGrounded) { sfx.land(); const pw = Math.min(1.4, -fallV / 11); if (pw > 0.35) { hero.squash(-3.6 * pw); fx.land(P.pos, pw, dustCol); if (pw > 1) shake = Math.max(shake, 0.18); } }
       const sp = Math.hypot(P.vel.x, P.vel.z);
+      stepT -= dt * sp; if (P.grounded && sp > 3 && stepT <= 0) { stepT = 1.5; fx.dust(P.pos, 2, dustCol); }
       anim = P.grounded ? (sp > 0.5 ? 'run' : 'idle') : (P.vel.y > 0 ? 'jump' : 'fall');
     }
     P.wasGrounded = P.grounded;
@@ -352,6 +359,7 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
       const r = pk.kind === 'relic' ? 1.2 : 0.95;
       if (pk.pos.distanceTo(mid) < r) {
         pk.taken = true;
+        if (pk.kind === 'coin') fx.coin(pk.mesh.position); else fx.gem(pk.mesh.position, pk.kind === 'relic' ? [0xffd23f, 0xffffff, 0xff9a1a] : pk.kind === 'heart' ? [0xff6a5a, 0xffffff] : undefined);
         if (pk.kind === 'coin') { stats.coins++; sfx.coin(); }
         else if (pk.kind === 'gem') { stats.gems++; sfx.gem(); }
         else if (pk.kind === 'relic') { stats.relics++; sfx.relic(); banner(`SUNSTONE ${stats.relics}/3`); }
@@ -361,7 +369,7 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
     }
     // checkpoints
     for (const c of W.checkpoints) {
-      if (!c.on && c.pos.distanceTo(P.pos) < 1.6) { c.on = true; c.mesh.userData.light(); respawn.set(c.pos.x, c.pos.y + 0.05, c.pos.z + 0.2); sfx.checkpoint(); say('Checkpoint saved!', 2); }
+      if (!c.on && c.pos.distanceTo(P.pos) < 1.6) { c.on = true; c.mesh.userData.light(); fx.gem(V(c.pos.x, c.pos.y + 1.6, c.pos.z), [0xffd23f, 0xff8c1a, 0xffffff]); respawn.set(c.pos.x, c.pos.y + 0.05, c.pos.z + 0.2); sfx.checkpoint(); say('Checkpoint saved!', 2); }
       if (c.on && c.mesh.userData.flame) c.mesh.userData.flame.scale.y = 1 + Math.sin(time * 18) * 0.12;
     }
     // hints
@@ -377,19 +385,19 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
   }
 
   function damageEnemy(e, f) {
-    sfx.hit(); e.hp--; e.hitT = 0.35; e.kb = V(f.x * 6, 0, f.z * 6);
+    sfx.hit(); fx.hit(V(e.pos.x, e.y + 0.6, e.pos.z)); hitStop = 0.05; shake = Math.max(shake, 0.2); e.hp--; e.hitT = 0.35; e.kb = V(f.x * 6, 0, f.z * 6);
     if (e.hp <= 0) killEnemy(e);
   }
   function killEnemy(e) {
     if (!e.alive) return;
-    e.alive = false; sfx.enemyDie(); stats.enemies++; stats.coins += 3; drawHud();
+    e.alive = false; fx.poof(V(e.pos.x, e.y + 0.5, e.pos.z)); fx.coin(V(e.pos.x, e.y + 0.8, e.pos.z)); sfx.enemyDie(); stats.enemies++; stats.coins += 3; drawHud();
   }
 
   function lerpAngle(a, b, t) { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
 
   // ---------- end states ----------
   function win() {
-    finished = true; W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!');
+    finished = true; if (hero.once) hero.once('win'); W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!'); [0, 350, 800].forEach((ms) => setTimeout(() => fx.confetti(V(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z)), ms));
     const stars = 1 + (stats.relics >= 3 ? 1 : 0) + (stats.hits === 0 ? 1 : 0);
     const coinsWon = stats.coins + stars * (exp ? 100 + endless * 10 : 100);
     let prevStars = 1;
@@ -398,15 +406,15 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
       if (E.level === endless) E.level = endless + 1;
       if (endless % 5 === 0) state.gems += 10;
     } else {
-      prevStars = state.stars[island];
-      state.stars[island] = Math.max(prevStars, stars);
-      state.best[island] = Math.max(state.best[island], stats.coins);
+      prevStars = state.stars[stage];
+      state.stars[stage] = Math.max(prevStars, stars);
+      state.best[stage] = Math.max(state.best[stage], stats.coins);
     }
     state.coins += coinsWon; state.gems += stats.gems; state.totalCoins += coinsWon;
     const q = questsToday(); q.coins += stats.coins; q.enemies += stats.enemies; q.wins += 1;
     const ups = addXp(100 + stars * 50);
     save();
-    setTimeout(() => showResult(stars, coinsWon, ups, !exp && prevStars === 0 && island < 4), 1900);
+    setTimeout(() => showResult(stars, coinsWon, ups, !exp && prevStars === 0 && stage % PER_WORLD === PER_WORLD - 1 && stage < STAGES - 1), 1900);
   }
 
   function showResult(stars, coinsWon, ups, unlockedNext) {
@@ -421,11 +429,11 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
       h('div', { class: 'row', style: { justifyContent: 'center', gap: '16px', margin: '8px 0 12px' } },
         h('span', { class: 'row', style: { gap: '4px' } }, icon('coin'), `+${fmt(coinsWon)}`), h('span', { class: 'row', style: { gap: '4px' } }, icon('gem'), `+${stats.gems}`)),
       ups ? h('div', { style: { textAlign: 'center', color: '#ffd23f', marginBottom: '8px' } }, `LEVEL UP! You are level ${state.level}`) : null,
-      unlockedNext ? h('div', { style: { textAlign: 'center', color: '#8ef05a', marginBottom: '8px' } }, `${ISLANDS[island + 1].name} unlocked!`) : null,
+      unlockedNext ? h('div', { style: { textAlign: 'center', color: '#8ef05a', marginBottom: '8px' } }, `NEW WORLD: ${ISLANDS[(stage + 1) / PER_WORLD].name}!`) : null,
       exp && endless % 5 === 0 ? h('div', { style: { textAlign: 'center', color: '#c47dff', marginBottom: '8px' } }, 'Milestone bonus: +10 gems') : null,
       h('div', { style: { display: 'grid', gap: '10px' } },
-        exp ? goldButton(`NEXT EXPEDITION ${endless + 1}`, () => replay(endless + 1), { cls: 'wide' }) : goldButton('CONTINUE', () => { closeModal(); go('map'); }, { cls: 'wide' }),
-        exp ? greenButton('WORLD MAP', () => { closeModal(); go('map'); }) : greenButton('PLAY AGAIN', () => replay()))), { closable: false });
+        exp ? goldButton(`NEXT EXPEDITION ${endless + 1}`, () => replay(endless + 1), { cls: 'wide' }) : stage < STAGES - 1 ? goldButton(`NEXT STAGE ${stage + 2}`, () => replay(stage + 1), { cls: 'wide' }) : goldButton('YOU FINISHED ALL 100!', () => { closeModal(); go('map'); }, { cls: 'wide' }),
+        exp ? greenButton('WORLD MAP', () => { closeModal(); go('map'); }) : h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, greenButton('PLAY AGAIN', () => replay()), greenButton('MAP', () => { closeModal(); go('map'); })))), { closable: false });
     document.querySelectorAll('.modal .list-item svg, .modal .row svg').forEach((s) => { s.style.width = '28px'; s.style.height = '28px'; });
   }
 
@@ -443,11 +451,11 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
     }, 700);
   }
 
-  function replay(nextEndless) {
+  function replay(next) {
     tickEnergy();
     if (state.energy < ENERGY_COST) { toast('Not enough energy'); closeModal(); go('map'); return; }
     state.energy -= ENERGY_COST; save(); closeModal();
-    go('game', exp ? { endless: nextEndless || endless } : { island });
+    go('game', exp ? { endless: next || endless } : { stage: next ?? stage });
   }
 
   function pause() {
@@ -461,7 +469,7 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
 
   // ---------- camera ----------
   function updateCamera(dt, snap = false) {
-    const D = P.climb ? 6 : 7.2, pitch = 0.38;
+    const D = P.climb ? 6 : 6.7, pitch = 0.37;
     const target = V(P.pos.x, P.pos.y + 1.4, P.pos.z);
     const yaw = yawOff;
     const want = V(target.x + Math.sin(yaw) * D * Math.cos(pitch), target.y + D * Math.sin(pitch) + 0.6, target.z + Math.cos(yaw) * D * Math.cos(pitch));
@@ -469,22 +477,29 @@ export function mountGame(ui, go, { island = 0, endless = 0 } = {}) {
     if (finished && W.chest) { want.set(W.chest.pos.x + 2.5, W.chest.pos.y + 3, W.chest.pos.z + 5.5); look.set(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z); }
     const k = snap ? 1 : 1 - Math.pow(0.0015, dt);
     camPos.lerp(want, k); camLook.lerp(look, k);
-    camera.position.copy(camPos); camera.lookAt(camLook);
-    sun.position.set(P.pos.x + 7, P.pos.y + 16, P.pos.z + 6); sun.target.position.set(P.pos.x, P.pos.y, P.pos.z - 3);
+    camera.position.copy(camPos);
+    if (shake > 0.01) { const s = shake * shake * 0.9, q = performance.now() * 0.05; camera.position.x += Math.sin(q) * s; camera.position.y += Math.sin(q * 1.3 + 1) * s; shake = Math.max(0, shake - dt * 1.4); }
+    camera.lookAt(camLook);
+    const fov = 60 + Math.min(1, Math.hypot(P.vel.x, P.vel.z) / RUN) * 3; if (Math.abs(fov - camera.fov) > 0.02) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
+    sky.position.set(P.pos.x * 0.9, 0, P.pos.z); rim.position.set(P.pos.x - 6, P.pos.y + 7, P.pos.z - 12); rim.target.position.copy(P.pos);
+    sun.position.set(P.pos.x + 11, P.pos.y + 14, P.pos.z + 3); sun.target.position.set(P.pos.x, P.pos.y, P.pos.z - 3);
   }
   updateCamera(0, true);
   P.facing = Math.PI;
-  window.__game = { P, W, stats, respawn, exp, sim: (n) => { for (let i = 0; i < n; i++) { if (!finished) step(1 / 60); input.endFrame(); } }, get finished() { return finished; } };
+  window.__game = { P, W, hero, fx, marks: isl.marks, stats, respawn, exp, sim: (n) => { for (let i = 0; i < n; i++) { if (!finished) step(1 / 60); input.endFrame(); } }, get finished() { return finished; } };
   try { renderer.compile(scene, camera); } catch (e) { /* ignore */ }
 
   setView({
     scene, camera,
     update(dt, el) {
-      if (!paused && !finished) { step(dt); input.endFrame(); }
+      if (hitStop > 0) hitStop -= dt;
+      else if (!paused && !finished) { step(dt); input.endFrame(); }
       else if (finished && W.chest && W.chest.opened) {
         finishT += dt; W.chest.mesh.userData.open(Math.min(1, finishT * 1.2));
         hero.update(dt, 'idle'); P.facing = lerpAngle(P.facing, 0, dt * 4);
       }
+      if (!paused) { motes(dt, P.pos); fx.update(dt, renderer.domElement.height); }
+      tickWind(el, P.pos); progFill.style.width = `${Math.round(100 * THREE.MathUtils.clamp((W.start.z - P.pos.z) / (W.start.z + courseLen), 0, 1))}%`;
       hero.group.position.copy(P.pos); hero.group.rotation.y = P.facing;
       if (sea.userData.scroll) { sea.userData.scroll.offset.x = el * 0.01; sea.userData.scroll.offset.y = el * 0.006; }
       for (const a of W.animated) { if (a.userData.scroll) a.userData.scroll.offset.y = el * 0.8; if (a.userData.flame) a.userData.flame.scale.y = 1 + Math.sin(el * 17 + a.id) * 0.12; }

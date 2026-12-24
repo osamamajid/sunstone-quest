@@ -11,7 +11,16 @@ export const ISLANDS = [
   { id: 2, name: 'PIRATE BAY', theme: 'pirate' },
   { id: 3, name: 'VOLCANO KEEP', theme: 'volcano' },
   { id: 4, name: 'FROST PEAKS', theme: 'frost' },
+  { id: 5, name: 'AUTUMN WOODS', theme: 'autumn' },
+  { id: 6, name: 'CRYSTAL CAVES', theme: 'crystal' },
+  { id: 7, name: 'SUNSET DESERT', theme: 'desert' },
+  { id: 8, name: 'MOONLIT SWAMP', theme: 'swamp' },
+  { id: 9, name: 'SKY TEMPLE', theme: 'sky' },
 ];
+
+// The campaign: 10 worlds x 10 stages.
+export const PER_WORLD = 10, STAGES = ISLANDS.length * PER_WORLD;
+const zeros = () => Array(STAGES).fill(0);
 
 export const AVATARS = [
   { id: 0, name: 'Kai', title: 'The Trailblazer', skin: 0xe8a77a, hair: 0x5a3418, eyes: 0x6b3a12, style: 'spiky', accent: 0xe8392f },
@@ -35,7 +44,7 @@ function fresh() {
   return {
     name: 'Explorer', xp: 0, level: 1, coins: 500, gems: 20,
     energy: ENERGY_MAX, energyTs: Date.now(),
-    stars: [0, 0, 0, 0, 0], best: [0, 0, 0, 0, 0],
+    stars: zeros(), best: zeros(), freeWorlds: 0,
     outfits: [0], outfit: 0, avatar: 0,
     endless: { level: 1, best: 0, cleared: 0, salt: Math.floor(Math.random() * 1e9), seeds: {}, sigs: [] },
     lastSpinDay: '', lastChestTs: 0, mailClaimed: false,
@@ -50,9 +59,17 @@ export const state = load();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return Object.assign(fresh(), JSON.parse(raw));
+    if (raw) return migrate(Object.assign(fresh(), JSON.parse(raw)));
   } catch (e) { /* storage blocked: play without saving */ }
   return fresh();
+}
+
+// Saves from the 5-island version: each island becomes the first stage of its world, and worlds already open stay open.
+function migrate(s) {
+  if (s.stars.length === STAGES) return s;
+  const stars = zeros(), best = zeros(); let free = 0;
+  s.stars.forEach((v, i) => { stars[i * PER_WORLD] = v; best[i * PER_WORLD] = (s.best && s.best[i]) || 0; if (v > 0) free = Math.min(ISLANDS.length - 1, i + 1); });
+  return Object.assign(s, { stars, best, freeWorlds: free });
 }
 
 export function save() {
@@ -97,7 +114,9 @@ export function unclaimedQuests() {
 }
 
 export function totalStars() { return state.stars.reduce((a, b) => a + b, 0); }
-export function islandUnlocked(i) { return i === 0 || state.stars[i - 1] > 0; }
+export function stageUnlocked(s) { return s === 0 || state.stars[s] > 0 || state.stars[s - 1] > 0 || (s % PER_WORLD === 0 && s / PER_WORLD <= state.freeWorlds); }
+export function islandUnlocked(i) { return stageUnlocked(i * PER_WORLD); }
+export function worldStars(i) { return state.stars.slice(i * PER_WORLD, (i + 1) * PER_WORLD).reduce((a, b) => a + b, 0); }
 export function canSpin() { return state.lastSpinDay !== today(); }
 export function markSpun() { state.lastSpinDay = today(); save(); }
 export function chestReadyIn() { return Math.max(0, state.lastChestTs + CHEST_COOLDOWN_MS - Date.now()); }

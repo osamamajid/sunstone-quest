@@ -1,183 +1,137 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { M, tex } from './materials.js';
+import { swingTrail } from './fx.js';
+import { createBasicHero, roundBox } from './hero-basic.js';
 import { OUTFITS, AVATARS, state } from '../state.js';
+export { roundBox };
 
-// Chibi explorer built from primitives, with procedural animation.
-// Root sits at the feet; facing is +Z (rotate the group to turn).
+// Realistic explorers: skinned human models (public/models/*.glb) driven by recorded motion.
+// Models are built from MakeHuman (CC0); motion clips come from Mesh2Motion (CC0).
+const BASE = 'models/';
+const models = {}; let moves = null;
+
+/** Load every hero and the motion library once, before the first screen. */
+export async function loadHeroes(onProgress = () => {}) {
+  const files = AVATARS.map((a) => a.name.toLowerCase()); let done = 0; const total = files.length + 1;
+  const tick = () => onProgress(++done / total);
+  const loader = new GLTFLoader();
+  loader.register((parser) => { parser.textureLoader = new THREE.TextureLoader(); return { name: 'plain-images' }; }); // <img> decoding works everywhere, including sandboxed pages
+  await Promise.all([
+    (async () => {
+      const [meta, bin] = await Promise.all([fetch(BASE + 'moves.json').then((r) => r.json()), fetch(BASE + 'moves.bin').then((r) => r.arrayBuffer())]);
+      const nb = meta.bones.length;
+      for (const c of Object.values(meta.clips)) { c.rot = new Int16Array(bin, c.q, c.n * nb * 4); c.pos = new Float32Array(bin, c.p, c.n * 3); c.dur = (c.n - 1) / meta.fps; }
+      moves = meta; tick();
+    })(),
+    ...files.map(async (f, i) => {
+      const g = await loader.loadAsync(`${BASE}${f}.glb`);
+      g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material.map) o.material.map.anisotropy = 4; if (o.material.name !== 'eye') o.material.color.multiplyScalar(o.material.name === 'skin' ? 1.18 : 1.5); } });
+      models[i] = g.scene; tick();
+    }),
+  ]);
+}
+export const heroesReady = () => !!moves && Object.keys(models).length === AVATARS.length;
+
+const UPPER = /^(spine_0[23]|clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky|neck|head)/;
+const M2M_PELVIS = [0, 0.05, 0.917]; // hip position of the clip skeleton at rest
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+const cloth = (hex, k = 0.72) => { const c = new THREE.Color(hex), h = {}; c.getHSL(h); return c.setHSL(h.h, h.s * k, h.l * 0.92); }; // dyed fabric, not plastic
+
 export function createHero(outfitId = state.outfit, avatarId = state.avatar || 0) {
+  if (!moves || !models[avatarId]) return createBasicHero(outfitId, avatarId);
   const o = OUTFITS[outfitId] || OUTFITS[0];
-  const av = AVATARS[avatarId] || AVATARS[0];
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const rig = cloneSkinned(models[avatarId]); body.add(rig);
+  const bones = {}; rig.traverse((n) => { if (n.isBone) bones[n.name] = n; if (n.isMesh) { const nm = n.material.name; if (nm === 'tunic' || nm === 'band') { n.material = n.material.clone(); n.material.color.copy(nm === 'tunic' ? cloth(o.tunic) : cloth(outfitId === 0 ? '#c02c20' : o.band, 0.95)).multiplyScalar(1.35); } } });
+  const list = moves.bones.map((b) => bones[b]), nb = list.length, upper = moves.bones.map((b) => UPPER.test(b));
+  const hips = bones.pelvis, hipRest = hips.position.clone(), hipK = hipRest.length() / Math.hypot(...M2M_PELVIS);
 
-  const skin = M.std(av.skin, { roughness: 0.55 });
-  const hairM = M.std(av.hair, { roughness: 0.6 });
-  const leather = M.std(0x6d3c16, { roughness: 0.8 });
-  const boot = M.std(0x5a3214, { roughness: 0.7 });
-  const shorts = M.std(0x7a5a34);
-  const tunicM = new THREE.MeshStandardMaterial({ map: tex('tunic', o.tunic, o.accent === '#ffffff' ? '#e8392f' : '#e8392f', o.accent), roughness: 0.8 });
-  const bandM = new THREE.MeshStandardMaterial({ map: tex('band', o.band, '#e8392f', '#ffd23f'), roughness: 0.7 });
-  const white = M.std(0xffffff, { roughness: 0.3 });
-  const dark = M.std(0x2a1608, { roughness: 0.3 });
-  const iris = M.std(av.eyes, { roughness: 0.3 });
+  // staff, held along the knuckle line of the right hand
+  const staff = new THREE.Group(), hand = bones.hand_r;
+  const idx = bones.index_01_r.position, pky = bones.pinky_01_r.position, mid = bones.middle_01_r.position;
+  const along = idx.clone().sub(pky).normalize(), fwd = mid.clone().normalize(), palm = new THREE.Vector3().crossVectors(along, fwd).normalize();
+  staff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along);
+  staff.position.copy(mid).multiplyScalar(0.86).addScaledVector(palm, 0.032); hand.add(staff);
+  const wood = M.std(0x7a4c26, { roughness: 0.75 }), metal = M.std(0xc4ccd4, { metalness: 0.4, roughness: 0.35 }), wrap = M.std(0x4a2c16, { roughness: 0.85 });
+  const add = (g, m, y) => { const x = new THREE.Mesh(g, m); x.position.y = y; x.castShadow = true; staff.add(x); return x; };
+  add(new THREE.CylinderGeometry(0.0145, 0.017, 1.5, 10), wood, 0.12);
+  add(new THREE.CylinderGeometry(0.0195, 0.0195, 0.2, 10), wrap, 0);
+  add(new THREE.CylinderGeometry(0.023, 0.019, 0.08, 10), wrap, 0.82);
+  const tip = add(new THREE.ConeGeometry(0.042, 0.22, 4), metal, 0.96); tip.scale.z = 0.4;
+  for (const y of [0.78, 0.86]) add(new THREE.TorusGeometry(0.022, 0.006, 6, 14), M.gold(), y).rotation.x = Math.PI / 2;
+  add(new THREE.SphereGeometry(0.021, 10, 8), M.gold(), -0.63);
 
-  const add = (parent, geo, m, x = 0, y = 0, z = 0, cast = true) => {
-    const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.castShadow = cast; parent.add(mesh); return mesh;
-  };
-
-  // legs
-  const legs = [];
-  for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(0.14 * s, 0.6, 0); body.add(hip);
-    add(hip, new THREE.CapsuleGeometry(0.1, 0.22, 4, 10), shorts, 0, -0.15, 0);
-    add(hip, new THREE.CapsuleGeometry(0.075, 0.2, 4, 10), skin, 0, -0.33, 0);
-    const b = add(hip, new THREE.BoxGeometry(0.2, 0.2, 0.3, 2, 2, 2), boot, 0, -0.5, 0.04);
-    roundBox(b.geometry, 0.07);
-    add(hip, new THREE.TorusGeometry(0.1, 0.035, 6, 14), leather, 0, -0.4, 0).rotation.x = Math.PI / 2;
-    legs.push(hip);
-  }
-
-  // torso
-  const torso = new THREE.Group(); torso.position.y = 0.62; body.add(torso);
-  const chest = add(torso, new THREE.CylinderGeometry(0.27, 0.32, 0.52, 18, 1), tunicM, 0, 0.24, 0);
-  chest.scale.z = 0.82;
-  add(torso, new THREE.TorusGeometry(0.3, 0.05, 8, 20), leather, 0, 0.03, 0).rotation.x = Math.PI / 2;
-  add(torso, new THREE.BoxGeometry(0.1, 0.08, 0.04), M.gold(), 0, 0.03, 0.27);
-  // shoulder strap + bag
-  const strap = add(torso, new THREE.TorusGeometry(0.33, 0.035, 6, 24), leather, 0, 0.25, 0);
-  strap.rotation.set(Math.PI / 2, 0.75, 0); strap.scale.set(1, 0.85, 1);
-  const bag = add(torso, new THREE.BoxGeometry(0.22, 0.2, 0.1), M.std(0x9a6a36), -0.3, -0.04, 0.12); bag.rotation.y = -0.5;
-  // collar
-  add(torso, new THREE.TorusGeometry(0.17, 0.05, 6, 16), tunicM, 0, 0.5, 0).rotation.x = Math.PI / 2;
-
-  // arms
-  const arms = [];
-  for (const s of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(0.33 * s, 0.44, 0); torso.add(sh);
-    add(sh, new THREE.SphereGeometry(0.1, 12, 10), tunicM, 0, 0, 0);
-    add(sh, new THREE.CapsuleGeometry(0.075, 0.26, 4, 10), skin, 0.02 * s, -0.2, 0);
-    add(sh, new THREE.CylinderGeometry(0.085, 0.085, 0.09, 12), leather, 0.02 * s, -0.3, 0);
-    add(sh, new THREE.SphereGeometry(0.085, 12, 10), skin, 0.02 * s, -0.4, 0);
-    sh.rotation.z = 0.12 * s;
-    arms.push(sh);
-  }
-  // staff in right hand
-  const staff = new THREE.Group(); staff.position.set(0.02, -0.4, 0.02); arms[1].add(staff);
-  add(staff, new THREE.CylinderGeometry(0.03, 0.035, 1.25, 8), M.std(0x7a4a1f), 0, 0.05, 0);
-  const tip = add(staff, new THREE.ConeGeometry(0.07, 0.2, 6), M.std(0x8a8f98, { metalness: 0.5, roughness: 0.4 }), 0, 0.75, 0);
-  add(staff, new THREE.TorusGeometry(0.045, 0.02, 6, 10), leather, 0, 0.6, 0).rotation.x = Math.PI / 2;
-  tip.castShadow = true;
-  staff.rotation.x = Math.PI / 2 - 0.2;
-
-  // head
-  const head = new THREE.Group(); head.position.y = 1.2; body.add(head);
-  const skull = add(head, new THREE.SphereGeometry(0.37, 24, 20), skin, 0, 0.2, 0); skull.scale.set(1, 0.98, 0.95);
-  for (const s of [-1, 1]) add(head, new THREE.SphereGeometry(0.08, 10, 8), skin, 0.36 * s, 0.17, -0.02).scale.set(0.6, 1, 1);
-  // hair: shared cap, then a style per character
-  const cap = add(head, new THREE.SphereGeometry(0.39, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.23, -0.02);
-  cap.scale.set(1.02, 1.05, 1.05); cap.rotation.x = -0.42;
-  const cone = (x, y, z, rx, rz, r = 0.11, h = 0.3) => { const c = add(head, new THREE.ConeGeometry(r, h, 7), hairM, x, y, z); c.rotation.set(rx, 0, rz); return c; };
-  let headband = true;
-  if (av.style === 'spiky') {
-    for (const [x, y, z, rx, rz] of [[0, 0.62, 0.1, -0.5, 0], [0.18, 0.58, 0.05, -0.3, -0.5], [-0.18, 0.58, 0.05, -0.3, 0.5], [0.08, 0.6, -0.18, 0.4, -0.2], [-0.1, 0.58, -0.2, 0.5, 0.3],
-      [0.28, 0.45, -0.05, 0, -1.1], [-0.28, 0.45, -0.05, 0, 1.1], [0, 0.45, -0.34, 1.2, 0]]) cone(x, y, z, rx, rz);
-  } else if (av.style === 'ponytail') {
-    const back = add(head, new THREE.SphereGeometry(0.4, 18, 14), hairM, 0, 0.2, -0.06); back.scale.set(1.02, 1.02, 0.95);
-    const tie = add(head, new THREE.TorusGeometry(0.07, 0.03, 6, 12), M.std(av.accent), 0, 0.42, -0.4); tie.rotation.x = 0.6;
-    const tailH = add(head, new THREE.CapsuleGeometry(0.1, 0.42, 4, 10), hairM, 0, 0.18, -0.55); tailH.rotation.x = 0.5;
-    const bang = add(head, new THREE.SphereGeometry(0.2, 12, 10), hairM, 0.12, 0.47, 0.22); bang.scale.set(1.3, 0.55, 0.7); bang.rotation.z = -0.4;
-  } else if (av.style === 'puffs') {
-    for (const sx of [-1, 1]) { add(head, new THREE.SphereGeometry(0.2, 14, 12), hairM, 0.3 * sx, 0.55, -0.05); add(head, new THREE.TorusGeometry(0.1, 0.03, 6, 12), M.std(av.accent), 0.22 * sx, 0.48, -0.03).rotation.y = Math.PI / 2; }
-    const back = add(head, new THREE.SphereGeometry(0.4, 18, 14), hairM, 0, 0.22, -0.07); back.scale.set(1.03, 1, 0.92);
-  } else if (av.style === 'hat') {
-    headband = false;
-    const back = add(head, new THREE.SphereGeometry(0.39, 18, 14), hairM, 0, 0.17, -0.07); back.scale.set(1.02, 0.95, 0.92);
-    const brim = add(head, new THREE.CylinderGeometry(0.66, 0.68, 0.05, 28), M.std(0xb07a3a, { roughness: 0.8 }), 0, 0.5, 0); brim.rotation.x = -0.12;
-    const crown = add(head, new THREE.CylinderGeometry(0.33, 0.4, 0.34, 20), M.std(0xc08a48, { roughness: 0.8 }), 0, 0.68, -0.02); crown.rotation.x = -0.12;
-    const hb = add(head, new THREE.CylinderGeometry(0.405, 0.405, 0.08, 20, 1, true), M.std(av.accent), 0, 0.56, -0.02); hb.rotation.x = -0.12; hb.material.side = THREE.DoubleSide;
-  } else if (av.style === 'bob') {
-    const bob = add(head, new THREE.SphereGeometry(0.43, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.6), hairM, 0, 0.21, -0.06); bob.scale.set(1.05, 1.05, 1.02); bob.rotation.x = -0.62;
-    for (const sx of [-1, 1]) { const side = add(head, new THREE.CapsuleGeometry(0.12, 0.2, 4, 10), hairM, 0.32 * sx, 0.05, 0.02); side.rotation.z = 0.15 * sx; }
-    const clip = add(head, new THREE.SphereGeometry(0.06, 10, 8), M.std(av.accent), 0.25, 0.46, 0.22);
-  }
-  if (headband) {
-    const band = add(head, new THREE.CylinderGeometry(0.405, 0.405, 0.1, 28, 1, true), bandM, 0, 0.36, -0.01); band.material.side = THREE.DoubleSide;
-    const tail = add(head, new THREE.BoxGeometry(0.06, 0.22, 0.03), bandM, 0.08, 0.26, -0.42); tail.rotation.z = 0.4;
-  }
-  // face
-  const eyes = [];
-  for (const s of [-1, 1]) {
-    const e = new THREE.Group(); e.position.set(0.13 * s, 0.18, 0.31); head.add(e);
-    add(e, new THREE.SphereGeometry(0.085, 14, 12), white, 0, 0, 0, false).scale.set(0.85, 1.1, 0.5);
-    add(e, new THREE.SphereGeometry(0.058, 12, 10), iris, 0, -0.005, 0.03, false).scale.set(1, 1.15, 0.5);
-    add(e, new THREE.SphereGeometry(0.032, 10, 8), dark, 0, -0.005, 0.05, false).scale.set(1, 1.1, 0.5);
-    add(e, new THREE.SphereGeometry(0.014, 6, 6), white, 0.02, 0.025, 0.07, false);
-    const brow = add(head, new THREE.CapsuleGeometry(0.018, 0.08, 3, 6), hairM, 0.13 * s, 0.3, 0.33, false); brow.rotation.z = Math.PI / 2 + 0.2 * s;
-    eyes.push(e);
-  }
-  add(head, new THREE.SphereGeometry(0.04, 10, 8), M.std(0xd9906a), 0, 0.09, 0.36, false);
-  const smile = add(head, new THREE.TorusGeometry(0.07, 0.014, 6, 14, Math.PI * 0.8), M.std(0x8a3a1a), 0, 0.03, 0.335, false);
-  smile.rotation.z = Math.PI + Math.PI * 0.1;
-  for (const s of [-1, 1]) add(head, new THREE.SphereGeometry(0.05, 10, 8), M.std(0xf0907a, { transparent: true, opacity: 0.45 }), 0.22 * s, 0.07, 0.29, false).scale.set(1, 0.6, 0.4);
-
-  // blob shadow under feet (cheap, works with shadows off)
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: tex('shadow'), transparent: true, depthWrite: false }));
+  // while climbing the staff rides on the back
+  const slung = staff.clone(); slung.visible = false; body.add(slung); slung.position.set(0.05, 1.18, -0.2); slung.rotation.set(0.05, 0, 0.62); bones.spine_03.updateWorldMatrix(true, false); root.updateWorldMatrix(true, true); bones.spine_03.attach(slung);
+  const trail = swingTrail(); trail.position.y = 1.08; root.add(trail);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: tex('shadow'), transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; root.add(shadow);
 
-  let t = 0, attackT = 0, blink = 2, hurtT = 0;
+  // ---------- motion ----------
+  // Each layer is { clip, t, w }. Poses blend by weight, so changes between moves are always smooth.
+  const out = new Float32Array(nb * 4), hip = [0, 0, 0];
+  function sample(name, t, w, mask) { // slerp the accumulated pose toward this clip by w
+    const c = moves.clips[name], f = Math.max(0, Math.min(c.n - 1.001, t * moves.fps)), i = Math.floor(f), u = f - i, A = i * nb * 4, B = A + nb * 4;
+    for (let b = 0; b < nb; b++) {
+      if (mask && !upper[b]) continue; const k = b * 4;
+      qa.set(c.rot[A + k], c.rot[A + k + 1], c.rot[A + k + 2], c.rot[A + k + 3]).normalize(); qb.set(c.rot[B + k], c.rot[B + k + 1], c.rot[B + k + 2], c.rot[B + k + 3]).normalize(); qa.slerp(qb, u);
+      if (w >= 0.999) qa.toArray(out, k); else { qb.fromArray(out, k).slerp(qa, w); qb.toArray(out, k); }
+    }
+    if (!mask) for (let k = 0; k < 3; k++) { const p = c.pos[i * 3 + k] * (1 - u) + c.pos[(i + 1) * 3 + k] * u - M2M_PELVIS[k]; hip[k] += (p - hip[k]) * w; }
+  }
+  const LOOPS = { idle: 1, run: 1, climb: 1, stand: 1, torch: 1, cheer: 1, jumpAir: 1, fall: 1, greet: 1 };
+  const layers = []; let idleClip = 'idle', shot = null;
+  function play(name, fade, t0 = 0) { const top = layers[layers.length - 1]; if (top && top.clip === name) return top; const l = { clip: name, t: t0, w: layers.length ? 0 : 1, fade }; layers.push(l); return l; }
+  const ATK = 0.40, SW0 = 0.26, SW1 = 0.96;
+  let t = 0, attackT = 0, hurtT = 0, atkW = 0, hitW = 0, squash = 0, squashV = 0, upJ = 0;
+
   const api = {
-    group: root, body, head, staff, shadow, arms, legs,
-    attack() { attackT = 0.32; },
+    group: root, body, head: bones.head, staff, shadow, bones, arms: [bones.upperarm_l, bones.upperarm_r], legs: [bones.thigh_l, bones.thigh_r], real: true,
+    attack() { attackT = ATK; },
     hurt() { hurtT = 0.5; },
+    squash(v) { squashV = v * 0.45; },
+    /** resting move used for 'idle' (idle | stand | torch) */
+    setIdle(name) { idleClip = name; layers.length = 0; },
+    /** play a full-body one-shot such as 'win' or 'greet' */
+    once(name) { shot = { clip: name, t: 0 }; },
     /** anim: idle | run | jump | fall | climb ; speed 0..1 */
     update(dt, anim = 'idle', speed = 0) {
-      t += dt;
-      blink -= dt;
-      const bl = blink < 0.12 ? 0.15 : 1; if (blink < 0) blink = 2 + Math.random() * 3;
-      eyes.forEach((e) => (e.scale.y = bl));
-      let lL = 0, lR = 0, aL = 0, aR = 0, bob = 0, lean = 0, armZ = 0.12;
-      if (anim === 'run') {
-        const f = t * (8 + speed * 6), amp = 0.35 + speed * 0.55;
-        lL = Math.sin(f) * amp; lR = -lL; aL = -lL * 0.9; aR = lL * 0.6; bob = Math.abs(Math.sin(f)) * 0.07 * speed; lean = 0.12 * speed;
-      } else if (anim === 'jump' || anim === 'fall') {
-        lL = -0.6; lR = 0.3; aL = -2.2; aR = -0.4; armZ = 0.5; bob = 0.05;
-      } else if (anim === 'climb') {
-        const f = t * 7 * Math.max(0.15, speed);
-        aL = -2.6 + Math.sin(f) * 0.5; aR = -2.6 - Math.sin(f) * 0.5; lL = -0.5 + Math.sin(f) * 0.4; lR = -0.5 - Math.sin(f) * 0.4; lean = -0.1;
-      } else {
-        bob = Math.sin(t * 2.2) * 0.015; aL = Math.sin(t * 2.2) * 0.05; aR = -0.15;
+      t += dt; let l;
+      if (shot && anim === 'idle') { l = play(shot.clip, 0.18); shot.t += dt; if (shot.t > moves.clips[shot.clip].dur - 0.2) shot = null; }
+      else if (anim === 'run') { shot = null; l = play('run', 0.12); }
+      else if (anim === 'climb') l = play('climb', 0.14);
+      else if (anim === 'jump') { l = play('runJump', 0.08, 0.30); }
+      else if (anim === 'fall') l = play('jumpAir', 0.22);
+      else l = play(idleClip, 0.18);
+      for (const x of layers) {
+        const c = moves.clips[x.clip]; let rate = 1;
+        if (x.clip === 'run') rate = 0.55 + 0.6 * speed; else if (x.clip === 'climb') rate = 2.6 * speed; else if (x.clip === 'runJump') rate = 0.55;
+        x.t += dt * rate; if (LOOPS[x.clip]) x.t %= c.dur; else x.t = Math.min(x.t, x.clip === 'runJump' ? 0.62 : c.dur);
+        if (x === l) x.w = Math.min(1, x.w + dt / Math.max(0.001, x.fade || 0.15));
       }
-      legs[0].rotation.x = lL; legs[1].rotation.x = lR;
-      arms[0].rotation.x = aL; arms[0].rotation.z = -armZ;
-      arms[1].rotation.z = armZ;
+      while (layers.length > 1 && layers[1].w >= 1) layers.shift();
+      if (layers.length > 5) layers.splice(0, layers.length - 5);
+      hip[0] = hip[1] = hip[2] = 0; layers.forEach((x, i) => sample(x.clip, x.t, i ? x.w * x.w * (3 - 2 * x.w) : 1));
+      upJ += ((anim === 'jump' ? 0.8 : 0) - upJ) * Math.min(1, dt * 14); if (upJ > 0.02) sample('jumpAir', 0.4, upJ, true); // chest up, eyes ahead
+      const back = anim === 'climb'; staff.visible = !back && !api.noStaff; slung.visible = back && !api.noStaff;
+      // attack plays on the upper body only while running, on the whole body otherwise
       if (attackT > 0) {
-        attackT -= dt;
-        const k = 1 - attackT / 0.32;
-        arms[1].rotation.x = -2.6 + k * 3.6;
-        arms[1].rotation.z = 0.3;
-        body.rotation.y = Math.sin(k * Math.PI) * -0.6;
-      } else { arms[1].rotation.x = aR; body.rotation.y *= 0.8; }
-      body.position.y = bob;
-      body.rotation.x = lean;
-      head.rotation.z = Math.sin(t * 1.3) * 0.03;
+        attackT -= dt; const k = Math.min(1, 1 - attackT / ATK), e = 1 - Math.pow(1 - k, 1.8); atkW = Math.min(1, atkW + dt / 0.05);
+        api._sw = SW0 + (SW1 - SW0) * e; trail.visible = k > 0.18; const s = Math.min(1, (k - 0.18) / 0.72);
+        trail.rotation.set(0.10, (1 - Math.pow(1 - s, 2) - 1) * 1.7, 0.08); trail.material.opacity = Math.sin(s * Math.PI) * 0.85; trail.scale.setScalar(0.95 + s * 0.15);
+      } else { atkW = Math.max(0, atkW - dt / 0.18); trail.visible = false; }
+      if (atkW > 0) sample('swing', api._sw, atkW, anim !== 'idle');
+      if (hurtT > 0.12) hitW = 1; else hitW = Math.max(0, hitW - dt * 8); if (hitW > 0) sample('hit', 0.38 * (1 - hurtT / 0.5), hitW, true);
+      for (let b = 0; b < nb; b++) list[b].quaternion.fromArray(out, b * 4);
+      hips.position.set(hipRest.x + hip[0] * hipK, hipRest.y + (anim === 'climb' ? 0 : hip[1] * hipK), hipRest.z + (anim === 'jump' || anim === 'fall' ? 0 : hip[2] * hipK));
+      squashV += (-squash * 260 - squashV * 15) * Math.min(dt, 0.033); squash += squashV * Math.min(dt, 0.033);
+      const sq = Math.max(-0.12, Math.min(0.12, squash)); body.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
       if (hurtT > 0) { hurtT -= dt; root.visible = Math.floor(hurtT * 20) % 2 === 0; } else root.visible = true;
     },
+    pose(name, time) { layers.length = 0; hip[0] = hip[1] = hip[2] = 0; sample(name, time, 1); for (let b = 0; b < nb; b++) list[b].quaternion.fromArray(out, b * 4); hips.position.set(hipRest.x + hip[0] * hipK, hipRest.y + hip[1] * hipK, hipRest.z + hip[2] * hipK); },
     setFlicker(on) { if (!on) root.visible = true; },
   };
   return api;
 }
-
-// Soften a box geometry's corners by pushing vertices toward a rounded shape.
-function roundBox(geo, r) {
-  const p = geo.attributes.position; geo.computeBoundingBox();
-  const bb = geo.boundingBox, v = new THREE.Vector3(), c = new THREE.Vector3();
-  const hx = (bb.max.x - bb.min.x) / 2 - r, hy = (bb.max.y - bb.min.y) / 2 - r, hz = (bb.max.z - bb.min.z) / 2 - r;
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    c.set(THREE.MathUtils.clamp(v.x, -hx, hx), THREE.MathUtils.clamp(v.y, -hy, hy), THREE.MathUtils.clamp(v.z, -hz, hz));
-    v.sub(c).normalize().multiplyScalar(r).add(c);
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-}
-export { roundBox };

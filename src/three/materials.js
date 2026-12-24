@@ -26,45 +26,89 @@ function speckle(g, w, h, colors, n, rmin, rmax) {
   g.globalAlpha = 1;
 }
 
+function patches(g, w, h, colors, n, rmin, rmax, alpha) { // blurry painted blotches that tile
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * w, y = rnd() * h, r = rmin + rnd() * (rmax - rmin), c = new THREE.Color(colors[i % colors.length]).getStyle().slice(4, -1);
+    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+      if (x + ox + r < 0 || x + ox - r > w || y + oy + r < 0 || y + oy - r > h) continue;
+      const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r); gr.addColorStop(0, `rgba(${c},${Math.min(1, alpha * 3)})`); gr.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+    }
+  }
+}
+// Tiling cell pattern: paint(distance to centre, distance to edge, cell id 0..1) -> [r, g, b]
+function cells(g, w, h, n, paint) {
+  const pts = Array.from({ length: n }, () => [rnd() * w, rnd() * h, rnd()]), im = g.createImageData(w, h), T = 6.2832;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const px = x + Math.sin(y / h * T * 3) * 5 + Math.sin(y / h * T * 7 + 1) * 2.5, py = y + Math.sin(x / w * T * 3 + 2) * 5 + Math.sin(x / w * T * 8) * 2.5;
+    let a = 1e9, b = 1e9, id = 0;
+    for (const p of pts) { let dx = Math.abs(p[0] - px) % w, dy = Math.abs(p[1] - py) % h; if (dx > w / 2) dx = w - dx; if (dy > h / 2) dy = h - dy; const d = dx * dx + dy * dy; if (d < a) { b = a; a = d; id = p[2]; } else if (d < b) b = d; }
+    a = Math.sqrt(a); const c = paint(a, Math.sqrt(b) - a, id), i = (y * w + x) * 4;
+    im.data[i] = c[0]; im.data[i + 1] = c[1]; im.data[i + 2] = c[2]; im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+}
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+// Matcaps: painted reflections, so gold and gems shine without an environment map.
+function matcap(stops, spec) {
+  return canvasTex(128, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(20, 0, 80, h); stops.forEach(([k, c]) => gr.addColorStop(k, c)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    const s1 = g.createRadialGradient(44, 34, 0, 44, 34, 30); s1.addColorStop(0, spec); s1.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = s1; g.fillRect(0, 0, w, h);
+    const s2 = g.createRadialGradient(64, 64, 46, 64, 64, 66); s2.addColorStop(0, 'rgba(255,255,255,0)'); s2.addColorStop(1, 'rgba(255,255,255,.35)'); g.fillStyle = s2; g.fillRect(0, 0, w, h);
+  });
+}
+
 export const textures = {
   stone: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#8b8a72'; g.fillRect(0, 0, w, h);
-    const rows = 4;
-    for (let r = 0; r < rows; r++) {
-      const off = (r % 2) * 32;
-      for (let x = -64; x < w; x += 64) {
-        const sh = 120 + Math.floor(rnd() * 40);
-        g.fillStyle = `rgb(${sh},${sh - 4},${sh - 30})`;
-        g.fillRect(x + off + 3, r * 64 + 3, 58, 58);
-      }
+    // hand-painted blocks: warm face, lit top edge, dark bottom edge, moss in the joints
+    g.fillStyle = '#5d5a48'; g.fillRect(0, 0, w, h);
+    const block = (x, y, bw, bh) => {
+      const k = rnd() * 26; g.fillStyle = `rgb(${168 + k},${158 + k},${128 + k * 0.8})`;
+      for (const ox of [0, -w]) { rr(g, x + ox + 3, y + 3, bw - 6, bh - 6, 9); g.fill(); }
+    };
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) block(c * 128 + (r % 2) * 64, r * 64, 128, 64);
+    speckle(g, w, h, ['#8c8468', '#cfc6a2', '#a39a7c'], 160, 1, 3);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) for (const ox of [0, -w]) {
+      const x = c * 128 + (r % 2) * 64 + ox, y = r * 64;
+      g.fillStyle = 'rgba(255,250,215,.5)'; rr(g, x + 9, y + 4, 110, 5, 2); g.fill(); g.fillStyle = 'rgba(50,42,26,.32)'; rr(g, x + 6, y + 53, 116, 7, 3); g.fill();
     }
-    speckle(g, w, h, ['#5c5a45', '#a7a58a', '#6d7a3a'], 400, 1, 4);
-    speckle(g, w, h, ['#4f8a2e', '#6fae3a'], 50, 4, 12); // moss
-    g.strokeStyle = 'rgba(40,38,25,.6)'; g.lineWidth = 4;
-    for (let r = 0; r <= rows; r++) { g.beginPath(); g.moveTo(0, r * 64); g.lineTo(w, r * 64); g.stroke(); }
+    for (let i = 0; i < 9; i++) { const x = rnd() * w, y = Math.floor(rnd() * 4) * 64; g.fillStyle = i % 2 ? '#6fa83c' : '#588f30'; for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(x + k * 6 - 15, y + rnd() * 6, 4 + rnd() * 6, 0, 7); g.fill(); } }
   }),
-  sand: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#e8c98a'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#d4b06c', '#f5dca5', '#c9a35e'], 900, 1, 3);
+  sand: () => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#edcf92'; g.fillRect(0, 0, w, h); patches(g, w, h, ['#dfb973', '#f8e2b0', '#e4c281'], 40, 26, 80, 0.22);
+    g.strokeStyle = 'rgba(190,140,70,.28)'; g.lineWidth = 3; for (let y = 16; y < h; y += 32) { g.beginPath(); for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x / w * 12.566 + y) * 6); g.stroke(); }
+    speckle(g, w, h, ['#fff0c8', '#c79c58'], 220, 1, 3);
   }),
-  grass: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#5fae3a'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#4e9a2e', '#77c447', '#3f8a26', '#8fd458'], 1100, 1, 5);
+  grass: () => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#62ad38'; g.fillRect(0, 0, w, h);
+    patches(g, w, h, ['#4f9a2c', '#7cc646', '#58a532', '#8ed152'], 46, 26, 80, 0.2);
+    for (let i = 0; i < 900; i++) { const x = rnd() * w, y = rnd() * h, l = 6 + rnd() * 9; g.strokeStyle = ['#4b932a', '#86cc4c', '#a2de62'][i % 3]; g.globalAlpha = 0.5; g.lineWidth = 2.4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 2, y - l * .6, x + (rnd() - .5) * 8, y - l); g.stroke(); } g.globalAlpha = 1;
   }),
-  dirt: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#b88a55'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#9c7041', '#cfa36d', '#8a6236'], 900, 1, 4);
-    for (let i = 0; i < 30; i++) { g.fillStyle = '#a8a08a'; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 6 + rnd() * 10, 4 + rnd() * 6, rnd() * 3, 0, 7); g.fill(); }
+  dirt: () => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#b07a48'; g.fillRect(0, 0, w, h); patches(g, w, h, ['#96643a', '#c9925c', '#a06d40'], 44, 24, 76, 0.26);
+    for (let y = 40; y < h; y += 128) { g.fillStyle = 'rgba(90,52,24,.2)'; g.fillRect(0, y, w, 14); g.fillStyle = 'rgba(255,214,150,.14)'; g.fillRect(0, y + 14, w, 5); }
+    for (let i = 0; i < 34; i++) { const x = rnd() * w, y = rnd() * h, r = 7 + rnd() * 14; g.fillStyle = 'rgba(60,34,14,.35)'; g.beginPath(); g.ellipse(x, y + 4, r, r * .66, 0, 0, 7); g.fill(); g.fillStyle = ['#b9ab8e', '#a5967a', '#cbbd9e'][i % 3]; g.beginPath(); g.ellipse(x, y, r, r * .62, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.ellipse(x - r * .2, y - r * .2, r * .5, r * .22, 0, 0, 7); g.fill(); }
+  }),
+  trail: () => canvasTex(256, 512, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.fillStyle = '#d3a467';
+    g.beginPath(); g.moveTo(30, 0); for (let y = 0; y <= h; y += 16) g.lineTo(34 + Math.sin(y / h * 12.566) * 14 + Math.sin(y / h * 37.7) * 7, y); for (let y = h; y >= 0; y -= 16) g.lineTo(w - 34 + Math.sin(y / h * 12.566 + 2) * 14 + Math.sin(y / h * 37.7 + 1) * 7, y); g.closePath(); g.fill();
+    g.globalCompositeOperation = 'source-atop'; patches(g, w, h, ['#bd8a4e', '#e6bf85', '#c99758'], 26, 16, 50, 0.35);
+    for (let i = 0; i < 16; i++) { const x = 40 + rnd() * (w - 80), y = rnd() * h, r = 6 + rnd() * 9; g.fillStyle = 'rgba(90,56,24,.35)'; g.beginPath(); g.ellipse(x, y + 3, r, r * .7, 0, 0, 7); g.fill(); g.fillStyle = '#e8d6b2'; g.beginPath(); g.ellipse(x, y, r, r * .66, 0, 0, 7); g.fill(); }
+    g.globalCompositeOperation = 'source-over';
   }),
   wood: () => canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#9a5b2a'; g.fillRect(0, 0, w, h);
     for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(${60 + rnd() * 40},${30 + rnd() * 20},10,${0.2 + rnd() * 0.3})`; g.fillRect(0, y, w, 2); }
     g.fillStyle = 'rgba(40,20,5,.7)'; for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 3, h);
   }),
-  snow: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#eef5fb'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#d5e4f2', '#ffffff', '#c3d8ec'], 700, 1, 4);
+  snow: () => canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#eef6fd'; g.fillRect(0, 0, w, h); patches(g, w, h, ['#cfe2f5', '#ffffff', '#dbeafa'], 40, 30, 90, 0.35); speckle(g, w, h, ['#ffffff', '#b8d4ee'], 160, 1, 3);
   }),
   basalt: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#3d3434'; g.fillRect(0, 0, w, h); speckle(g, w, h, ['#2a2323', '#544848', '#6a3a2a'], 900, 1, 5);
-    g.strokeStyle = 'rgba(255,120,30,.55)'; g.lineWidth = 2;
-    for (let i = 0; i < 10; i++) { g.beginPath(); let x = rnd() * w, y = rnd() * h; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (rnd() - .5) * 60; y += (rnd() - .5) * 60; g.lineTo(x, y); } g.stroke(); }
+    // cooled rock plates with glowing seams between them
+    cells(g, w, h, 11, (a, e, n) => { const k = 0.8 + n * 0.45, l = Math.max(0, 1 - e / 2.6), s = Math.max(0, 1 - e / 11); return [66 * k + 90 * s + 150 * l, 52 * k + 22 * s + 130 * l, 54 * k + 40 * l]; });
+    speckle(g, w, h, ['#2e2528', '#6a5658'], 160, 1, 3);
   }),
   tunic: (base = '#3f8f3a', band = '#e8392f', accent = '#ffd23f') => canvasTex(256, 128, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
@@ -102,10 +146,13 @@ export const textures = {
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
   }, { repeat: 1 }),
+  crystal: () => canvasTex(256, 256, (g, w, h) => {
+    cells(g, w, h, 13, (a, e, n) => { const k = 0.75 + n * 0.5, l = Math.max(0, 1 - e / 2.4), s = Math.max(0, 1 - e / 14); return [78 * k + 30 * s + 110 * l, 62 * k + 20 * s + 130 * l, 128 * k + 50 * s + 90 * l]; });
+  }),
+  cloudsea: () => canvasTex(512, 512, (g, w, h) => { g.fillStyle = '#e4eefa'; g.fillRect(0, 0, w, h); patches(g, w, h, ['#ffffff', '#c4d8f0', '#ffffff', '#d8e6f8'], 70, 40, 110, 0.34); }),
   water: () => canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#1a9bc4'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3;
-    for (let i = 0; i < 40; i++) { const x = rnd() * w, y = rnd() * h; g.beginPath(); g.arc(x, y, 6 + rnd() * 14, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+    // soft caustic net
+    cells(g, w, h, 34, (a, e) => { const l = Math.max(0, 1 - e / 4.5), k = 0.68 + 0.09 * Math.min(1, a / 26) + l * l * 0.28; return [128 * k + 100 * l * l, 240 * k, 255 * k]; });
   }),
   waterfall: () => canvasTex(64, 256, (g, w, h) => {
     g.fillStyle = '#7fd6f0'; g.fillRect(0, 0, w, h);
@@ -133,8 +180,8 @@ export const M = {
     const t = tex(name).clone(); t.needsUpdate = true; t.repeat.set(repeat, repeat);
     return new THREE.MeshStandardMaterial({ map: t, color, roughness: 0.9, ...extra });
   }),
-  gold: () => mat('gold', () => new THREE.MeshStandardMaterial({ color: 0xffc82e, metalness: 0.65, roughness: 0.28, emissive: 0x5a3500, emissiveIntensity: 0.35 })),
-  gem: () => mat('gem', () => new THREE.MeshStandardMaterial({ color: 0xb14dff, metalness: 0.2, roughness: 0.1, emissive: 0x4a0f8a, emissiveIntensity: 0.6, flatShading: true })),
+  gold: () => mat('gold', () => new THREE.MeshMatcapMaterial({ matcap: matcap([[0, '#fff3a8'], [0.35, '#ffcb30'], [0.6, '#f09a10'], [0.75, '#b86008'], [1, '#ffb53a']], 'rgba(255,255,240,1)') })),
+  gem: () => mat('gem', () => new THREE.MeshMatcapMaterial({ flatShading: true, matcap: matcap([[0, '#f3d2ff'], [0.35, '#c264ff'], [0.65, '#7a22e0'], [1, '#e29aff']], 'rgba(255,255,255,1)') })),
   skin: () => mat('skin', () => new THREE.MeshStandardMaterial({ color: 0xe8a77a, roughness: 0.55 })),
 };
 
@@ -152,4 +199,9 @@ export const THEMES = {
   pirate: { sky: ['#2a6fd0', '#86c8ff', '#fff0d0'], fog: 0xc4e4ff, ground: 'sand', top: 'sand', water: 0x168fd0, kill: 'water', sun: 0xffffff, amb: 0xd0e8ff, groundCol: 0xd9b874, music: 'jungle', root: 247 },
   volcano: { sky: ['#2a1420', '#8a3a2a', '#ff9a4a'], fog: 0x6a3020, ground: 'basalt', top: 'basalt', water: 0xff5a00, kill: 'lava', sun: 0xffc090, amb: 0xff9070, groundCol: 0x3d3434, music: 'volcano', root: 175 },
   frost: { sky: ['#4a7ac8', '#b8dcff', '#f2f8ff'], fog: 0xdcecff, ground: 'snow', top: 'snow', water: 0x6fc8e8, kill: 'water', sun: 0xf0f6ff, amb: 0xd8e8ff, groundCol: 0xeef5fb, music: 'frost', root: 262 },
+  autumn: { sky: ['#4a7fc0', '#f0c890', '#ffe6b8'], fog: 0xf0d0a0, ground: 'dirt', top: 'grass', topTint: 0xffb45a, water: 0x3a90a8, kill: 'water', sun: 0xffe0b0, amb: 0xffe4c0, groundCol: 0x9a6a30, music: 'jungle', root: 208, deco: 'maple', ridge: 0xa0603a },
+  crystal: { sky: ['#160f38', '#4a2f8a', '#a878e0'], fog: 0x6a4cb0, ground: 'crystal', top: 'crystal', water: 0x5a7aff, kill: 'water', sun: 0xe0d0ff, amb: 0xb8a0ff, groundCol: 0x40307a, music: 'frost', root: 233, deco: 'crystal', ridge: 0x2a1c5a, motes: 'crystal' },
+  desert: { sky: ['#c8603a', '#ffb070', '#ffe2a8'], fog: 0xffcf98, ground: 'dirt', top: 'sand', topTint: 0xffe0b0, water: 0xe0b070, kill: 'sand', sun: 0xffd8a0, amb: 0xffd8b0, groundCol: 0xc08a50, music: 'volcano', root: 196, deco: 'cactus', ridge: 0xa85a3a },
+  swamp: { sky: ['#0c1a2c', '#1f4a4a', '#5a8a60'], fog: 0x3a6a5a, ground: 'dirt', top: 'grass', topTint: 0x9ab88a, water: 0x3a7a4a, kill: 'water', sun: 0xc8e0ff, amb: 0x90b8b0, groundCol: 0x2f4a30, music: 'jungle', root: 165, deco: 'mushroom', ridge: 0x1a3a3a, motes: 'fireflies', sunScale: 0.75 },
+  sky: { sky: ['#3a8ff0', '#a8dcff', '#fff6e0'], fog: 0xdcefff, ground: 'stone', top: 'grass', topTint: 0xe8ffd0, water: 0xffffff, kill: 'cloud', sun: 0xfffaf0, amb: 0xe8f4ff, groundCol: 0xb8c8d8, music: 'frost', root: 294, deco: 'pillar', ridge: 0xb0c8e8 },
 };

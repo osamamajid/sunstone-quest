@@ -61,13 +61,14 @@ export function openMail() {
 export const PASS_TIERS = [
   { stars: 1, reward: { coins: 300 } }, { stars: 3, reward: { gems: 15 } }, { stars: 6, reward: { coins: 1500 } },
   { stars: 9, reward: { gems: 30 } }, { stars: 12, reward: { coins: 3000, gems: 20 } }, { stars: 15, reward: { gems: 100 } },
+  { stars: 30, reward: { coins: 4000 } }, { stars: 60, reward: { gems: 120 } }, { stars: 100, reward: { coins: 8000, gems: 60 } }, { stars: 150, reward: { gems: 200 } }, { stars: 220, reward: { coins: 15000, gems: 150 } }, { stars: 300, reward: { gems: 500 } },
 ];
 export function passUnclaimed() { state.passClaimed = state.passClaimed || []; return PASS_TIERS.filter((t, i) => totalStars() >= t.stars && !state.passClaimed.includes(i)).length; }
 export function openPass() {
   state.passClaimed = state.passClaimed || [];
   const ts = totalStars();
   modal('STAR PASS', h('div', {},
-    h('div', { style: { textAlign: 'center', marginBottom: '6px' } }, `You have ${ts} / 15 stars`),
+    h('div', { style: { textAlign: 'center', marginBottom: '6px' } }, `You have ${ts} / 300 stars`),
     PASS_TIERS.map((t, i) => {
       const got = state.passClaimed.includes(i), ok = ts >= t.stars;
       return h('div', { class: 'list-item' }, h('div', { class: 'row', style: { gap: '2px', width: '52px' } }, icon('star'), h('span', {}, t.stars)),

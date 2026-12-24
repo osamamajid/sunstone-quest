@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { h, goldButton, counter, sideButton, navBar, bar, toast } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { renderer, setView, size, disposeScene } from '../three/renderer.js';
-import { M, skyTexture } from '../three/materials.js';
+import { M, skyTexture, tex } from '../three/materials.js';
 import { createHero } from '../three/hero.js';
 import { palm, temple, bush, fern, rock, chest, cloudSprite, pillar, torch } from '../three/props.js';
 import { AVATARS, state, save, xpNeeded, unclaimedQuests, canSpin, chestReadyIn, CHEST_COOLDOWN_MS } from '../state.js';
 import { openShop, openQuests, openMail, openPass, openOutfits, openSettings, openSpin, onEconomyChange, passUnclaimed, openAvatars } from './modals.js';
+import { growGrass, tickWind, skyline, createParticles, ambient } from '../three/fx.js';
 import { portrait } from '../three/portrait.js';
 import { sfx } from '../audio.js';
 
@@ -16,19 +17,23 @@ export function mountLobby(ui, go) {
   scene.fog = new THREE.Fog(0xb8e0d0, 18, 60);
   const { w, h: hh } = size();
   const camera = new THREE.PerspectiveCamera(40, w / hh, 0.1, 200);
-  camera.position.set(0, 2.1, 7.4); camera.lookAt(0, 1.25, 0);
+  camera.position.set(0, 1.95, 6.3); camera.lookAt(0, 1.18, 0);
 
   scene.add(new THREE.HemisphereLight(0xe6f4ff, 0x56703a, 1.25));
   const sun = new THREE.DirectionalLight(0xfff2d6, 2.6); sun.position.set(4, 9, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0xbfe0ff, 1.2); rim.position.set(-5, 4, -6); scene.add(rim);
+  const rim = new THREE.DirectionalLight(0xffe2a0, 2.4); rim.position.set(-5, 4, -6); scene.add(rim);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), M.tex('dirt', 14)); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
   const grass = new THREE.Mesh(new THREE.RingGeometry(6, 40, 40), M.tex('grass', 10)); grass.rotation.x = -Math.PI / 2; grass.position.y = 0.01; scene.add(grass);
   // stone pedestal
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 0.35, 32), M.tex('stone', 2)); ped.position.y = 0.17; ped.receiveShadow = true; ped.castShadow = true; scene.add(ped);
-  const pedTop = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.05, 32), M.std(0xc9b48a)); pedTop.position.y = 0.37; pedTop.receiveShadow = true; scene.add(pedTop);
+  const pt = tex('stone').clone(); pt.needsUpdate = true; pt.repeat.set(4, 0.25); const pedM = new THREE.MeshStandardMaterial({ map: pt, roughness: 0.9 });
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 0.35, 32), pedM); ped.position.y = 0.17; ped.receiveShadow = true; ped.castShadow = true; scene.add(ped);
+  const pedTop = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.05, 32), M.std(0xe6d3a4)); pedTop.position.y = 0.37; pedTop.receiveShadow = true; scene.add(pedTop);
 
+  skyline(scene, { fog: 0xb8e0d0, tint: 0x4f9a86, sunPos: [30, 48], sunSize: 80 });
+  let sd = 11; growGrass(scene, [{ x: -4.6, z: -1.5, w: 5.4, d: 10, top: 0 }, { x: 4.6, z: -1.5, w: 5.4, d: 10, top: 0 }], () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; }, { max: 1400, density: 12 });
+  const fx = createParticles(scene, 80), motes = ambient(fx, 'jungle');
   const t = temple(0.9); t.position.set(-2, 0, -16); scene.add(t);
   const hut = new THREE.Group();
   const hb = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 3), M.tex('wood', 1, 0xc08a50)); hb.position.y = 1.6; hut.add(hb);
@@ -44,9 +49,10 @@ export function mountLobby(ui, go) {
   const clouds = [];
   for (let i = 0; i < 5; i++) { const c = cloudSprite(7); c.position.set(-16 + i * 8, 9 + Math.random() * 3, -30); scene.add(c); clouds.push(c); }
 
-  let hero = createHero(state.outfit); hero.group.position.y = 0.4; scene.add(hero.group);
+  const rest = (x) => { if (x.once) x.once('greet'); return x; };
+  let hero = rest(createHero(state.outfit)); hero.group.position.y = 0.4; scene.add(hero.group);
   let rotY = 0, dragX = null;
-  const swapHero = () => { scene.remove(hero.group); hero = createHero(state.outfit); hero.group.position.y = 0.4; hero.group.rotation.y = rotY; scene.add(hero.group); updateAvatar(); };
+  const swapHero = () => { scene.remove(hero.group); hero = rest(createHero(state.outfit)); hero.group.position.y = 0.4; hero.group.rotation.y = rotY; scene.add(hero.group); updateAvatar(); };
 
   // drag on the stage to spin the hero
   const cv = renderer.domElement;
@@ -59,7 +65,7 @@ export function mountLobby(ui, go) {
   setView({
     scene, camera,
     update(dt, el) {
-      hero.update(dt, 'idle');
+      hero.update(dt, 'idle'); tickWind(el); motes(dt, { x: 0, y: 0.5, z: 2 }); fx.update(dt, renderer.domElement.height);
       if (dragX == null) rotY += (0 - rotY) * Math.min(1, dt * 1.5);
       hero.group.rotation.y = rotY;
       sways.forEach((s, i) => (s.rotation.z = Math.sin(el + i) * 0.05));

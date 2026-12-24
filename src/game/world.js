@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { M, THEMES } from '../three/materials.js';
+import { M, THEMES, tex } from '../three/materials.js';
 import * as P from '../three/props.js';
+import { growGrass } from '../three/fx.js';
 
 // Level builder: creates meshes and the physics/gameplay entities that game.js simulates.
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -21,11 +22,13 @@ export function createWorld(scene, themeKey) {
   scene.add(dyn);
   const W = {
     theme: th, solids: [], climbs: [], pickups: [], hazards: [], enemies: [], levers: [], gates: {}, plates: [], crates: [],
-    checkpoints: [], movers: [], fallers: [], hints: [], chest: null, start: V(0, 0, 4), killY: -2.2, animated: [], dyn, statics,
+    checkpoints: [], grass: [], movers: [], fallers: [], hints: [], chest: null, start: V(0, 0, 4), killY: -2.2, animated: [], dyn, statics,
   };
   const topMat = M.tex(th.top, 1, th.topTint || 0xffffff), sideMat = M.tex(th.ground === 'sand' ? 'dirt' : th.ground, 1, th.ground === 'snow' ? 0xc8d8ea : 0xffffff);
   const stoneMat = M.tex('stone', 1), woodMat = M.tex('wood', 1, 0xc89060);
 
+  const foamMat = new THREE.MeshBasicMaterial({ color: th.kill === 'lava' ? 0xffd070 : th.kill === 'sand' ? 0xfff0c8 : 0xffffff, transparent: true, opacity: 0.3, depthWrite: false });
+  const trailMat = new THREE.MeshStandardMaterial({ map: tex('trail'), transparent: true, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   function boxMesh(w, h, d, kind) {
     const g = new THREE.BoxGeometry(w, h, d); scaleBoxUV(g, w, h, d);
     const mats = kind === 'stone' ? stoneMat : kind === 'wood' ? woodMat : [sideMat, sideMat, topMat, sideMat, sideMat, sideMat];
@@ -42,6 +45,16 @@ export function createWorld(scene, themeKey) {
     start(x, z, top = 0) { W.start.set(x, top, z); },
     ground(x, z, w, d, top = 0, opts = {}) {
       const s = solid(x, z, w, d, top, top + 8, opts.kind || 'ground');
+      if (!opts.kind) {
+        // overhanging turf edge, shoreline foam and a worn trail through the grass
+        const lip = new THREE.BoxGeometry(w + 0.26, 0.3, d + 0.26); scaleBoxUV(lip, w, 1, d);
+        const lm = new THREE.Mesh(lip, topMat); lm.position.set(x, top - 0.156, z); lm.castShadow = true; statics.add(lm);
+        if (top < 6) for (const [e, y] of [[0.8, -1.46], [1.7, -1.48]]) { const f = new THREE.Mesh(new THREE.PlaneGeometry(w + e, d + e), foamMat); f.rotation.x = -Math.PI / 2; f.position.set(x, y, z); statics.add(f); }
+        if (th.top === 'grass') {
+          W.grass.push({ x, z, w, d, top });
+          if (w > 3.4) { const pg = new THREE.PlaneGeometry(2.3, d), uv = pg.attributes.uv; for (let i = 0; i < 4; i++) uv.setY(i, uv.getY(i) * d / 4.6 + z * 0.217 * -1); const p = new THREE.Mesh(pg, trailMat); p.rotation.x = -Math.PI / 2; p.position.set(x, top + 0.012, z); statics.add(p); }
+        }
+      }
       if (opts.deco !== false && w * d >= 30) decorate(x, z, w, d, top);
       return s;
     },
@@ -152,6 +165,10 @@ export function createWorld(scene, themeKey) {
       if (kind === 'palm') m = P.palm(4 * s, 0.3, rot);
       else if (kind === 'pine') m = P.pine(3 * s);
       else if (kind === 'rock') m = P.rock(s, th.ground === 'basalt' ? 0x3d3434 : 0x8f8f86);
+      else if (kind === 'maple') m = P.maple(3.4 * s);
+      else if (kind === 'crystal') m = P.crystals(s);
+      else if (kind === 'cactus') m = P.cactus(s);
+      else if (kind === 'mushroom') m = P.mushroom(s);
       else if (kind === 'temple') m = P.temple(s);
       else if (kind === 'pillar') m = P.pillar(3 * s, rand() > 0.5);
       else if (kind === 'ship') m = P.ship();
@@ -159,7 +176,7 @@ export function createWorld(scene, themeKey) {
       else if (kind === 'bush') m = P.bush(s);
       else if (kind === 'waterfall') { m = P.waterfall(2 * s, 6 * s); W.animated.push(m); dyn.add(m); m.position.set(x, top, z); m.rotation.y = rot; return m; }
       else if (kind === 'torch') { m = P.torch(false); W.animated.push(m); dyn.add(m); m.position.set(x, top, z); return m; }
-      m.position.set(x, top, z); m.rotation.y = rot; if (kind !== 'palm' && kind !== 'pine') m.scale.multiplyScalar(kind === 'rock' || kind === 'temple' ? 1 : s);
+      m.position.set(x, top, z); m.rotation.y = rot; if (!['palm', 'pine', 'maple', 'crystal', 'cactus', 'mushroom'].includes(kind)) m.scale.multiplyScalar(kind === 'rock' || kind === 'temple' ? 1 : s);
       statics.add(m); return m;
     },
     backdrop(len) {
@@ -167,10 +184,11 @@ export function createWorld(scene, themeKey) {
       for (let z = 10; z > -len - 20; z -= 14) {
         for (const sgn of [-1, 1]) {
           const x = sgn * (18 + rand() * 10);
-          const g = new THREE.Mesh(new THREE.CylinderGeometry(4 + rand() * 3, 6 + rand() * 3, 6 + rand() * 6, 9), M.std(th.ground === 'basalt' ? 0x3d3434 : th.ground === 'snow' ? 0xdfe9f5 : 0x6f7a5a, { flatShading: true }));
+          const g = new THREE.Mesh(new THREE.CylinderGeometry(4 + rand() * 3, 6 + rand() * 3, 6 + rand() * 6, 9), M.std(th.ground === 'basalt' ? 0x3d3434 : th.ground === 'snow' ? 0xdfe9f5 : th.ridge || 0x6f7a5a, { flatShading: true }));
           g.position.set(x, -1, z); statics.add(g);
           const topY = g.geometry.parameters.height / 2 - 1;
-          if (th.ground === 'snow') { const p = P.pine(3); p.position.set(x, topY, z); statics.add(p); }
+          if (th.deco) { const k = th.deco === 'pillar' ? 'temple' : th.deco; B.deco(k, x, z, topY, k === 'temple' ? 0.45 : k === 'maple' ? 1.4 : 2.2, rand() * 6); }
+          else if (th.ground === 'snow') { const p = P.pine(3); p.position.set(x, topY, z); statics.add(p); }
           else if (th.ground !== 'basalt') { const p = P.palm(4, 0.3, rand() * 6); p.position.set(x + (rand() - .5) * 3, topY, z); statics.add(p); }
           else { const c = new THREE.Mesh(new THREE.ConeGeometry(3, 6, 8), M.tex('basalt', 1)); c.position.set(x, topY + 3, z); statics.add(c); }
         }
@@ -197,7 +215,8 @@ export function createWorld(scene, themeKey) {
       for (const sgn of [-1, 1]) {
         if (rand() < 0.35) continue;
         const px = x + sgn * (w / 2 - 0.7), pz = z - d / 2 + (i + 0.5) * (d / n) + (rand() - .5) * 2;
-        if (th.ground === 'snow') B.deco('pine', px, pz, top, 0.8 + rand() * 0.5);
+        if (th.deco) B.deco(rand() < 0.72 || th.top !== 'grass' ? th.deco : 'bush', px, pz, top, 0.7 + rand() * 0.45, rand() * 6);
+        else if (th.ground === 'snow') B.deco('pine', px, pz, top, 0.8 + rand() * 0.5);
         else if (th.ground === 'basalt') B.deco('rock', px, pz, top, 0.7 + rand() * 0.6);
         else if (rand() < 0.55) B.deco('palm', px, pz, top, 0.8 + rand() * 0.4, rand() * 6);
         else B.deco('bush', px, pz, top, 0.7 + rand() * 0.5);
@@ -241,6 +260,7 @@ export function createWorld(scene, themeKey) {
     }
     scene.add(merged);
     W.merged = merged;
+    growGrass(scene, W.grass, rand, { path: 2, tint: th.topTint || 0xffffff });
   };
   return { B, W };
 }

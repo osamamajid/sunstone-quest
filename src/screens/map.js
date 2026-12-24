@@ -3,12 +3,14 @@ import { h, goldButton, counter, sideButton, bar, modal, closeModal, toast, fmt 
 import { icon } from '../ui/icons.js';
 import { renderer, setView, size, disposeScene } from '../three/renderer.js';
 import { M, skyTexture } from '../three/materials.js';
-import { palm, temple, bush, rock, pine, ship, boat, barrel, cloudSprite, water, waterfall, coin, relic } from '../three/props.js';
-import { state, save, ISLANDS, islandUnlocked, totalStars, tickEnergy, ENERGY_MAX, ENERGY_COST } from '../state.js';
+import { maple, crystals, cactus, mushroom, pillar, palm, temple, bush, rock, pine, ship, boat, barrel, cloudSprite, water, waterfall, coin, relic } from '../three/props.js';
+import { stageName } from '../game/procgen.js';
+import { state, save, ISLANDS, PER_WORLD, STAGES, stageUnlocked, worldStars, islandUnlocked, totalStars, tickEnergy, ENERGY_MAX, ENERGY_COST } from '../state.js';
 import { openShop, openQuests, openPass, openSpin, onEconomyChange } from './modals.js';
 import { sfx } from '../audio.js';
 
-const POS = [[-1.6, 10], [2.2, 3], [-2.2, -4], [2.2, -11], [-1.0, -18]];
+const POS = [[-1.6, 10], [2.2, 3], [-2.2, -4], [2.2, -11], [-1.8, -18], [2.2, -25], [-2.2, -32], [2.2, -39], [-2.0, -46], [0.8, -53.5]];
+const Z0 = -51;
 
 function islandBase(r, topMat, rimCol = 0xe8c98a) {
   const g = new THREE.Group();
@@ -42,6 +44,15 @@ function buildIsland(i) {
     const gl = new THREE.PointLight(0xff6a1a, 6, 6); gl.position.y = 3.4; g.add(gl);
     for (let k = 0; k < 4; k++) { const r = rock(0.5, 0x3d3434); r.position.set(Math.cos(k * 1.6) * 1.7, 0.5, Math.sin(k * 1.6) * 1.7); g.add(r); }
     g.userData.lava = lava;
+  } else if (i >= 5) {
+    const [top, tint, rim] = [['grass', 0xffb45a, 0xb08050], ['crystal', 0xffffff, 0x5a4a90], ['sand', 0xffe0b0, 0xd8a060], ['grass', 0x8aa87a, 0x5a6a48], ['grass', 0xe8ffd0, 0xe8e4d8]][i - 5];
+    g.add(islandBase(2.4, M.tex(top, 2, tint), rim));
+    const ring = (n, r, make) => { for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + 0.4, p = make(k); p.position.set(Math.cos(a) * r, 0.4, Math.sin(a) * r); g.add(p); } };
+    if (i === 5) { ring(8, 1.7, () => maple(1.3 + Math.random() * 0.5)); const t = temple(0.2); t.position.set(0, 0.4, -0.2); g.add(t); }
+    if (i === 6) { ring(6, 1.55, () => crystals(0.8 + Math.random() * 0.5)); const c = crystals(2.1); c.position.set(0, 0.4, 0); g.add(c); }
+    if (i === 7) { ring(5, 1.65, () => cactus(0.55 + Math.random() * 0.2)); for (let k = 0; k < 3; k++) { const y = new THREE.Mesh(new THREE.ConeGeometry(0.85 - k * 0.22, 1.2 - k * 0.3, 4), M.tex('stone', 1, 0xffd8a0)); y.position.set([0, 0.95, -0.85][k], 1 - k * 0.15, [-0.3, 0.45, 0.5][k]); y.rotation.y = Math.PI / 4; y.castShadow = true; g.add(y); } }
+    if (i === 8) { ring(7, 1.6, () => mushroom(0.6 + Math.random() * 0.45)); const m = mushroom(1.7); m.position.set(0, 0.4, -0.2); g.add(m); }
+    if (i === 9) { const t = temple(0.32); t.position.set(0, 0.4, -0.3); g.add(t); ring(6, 1.8, (k) => { const p = pillar(2.4, k % 2); p.scale.setScalar(0.5); return p; }); for (let k = 0; k < 5; k++) { const c = cloudSprite(2.4); c.position.set(Math.cos(k * 1.26) * 2.5, -0.2, Math.sin(k * 1.26) * 2.5); g.add(c); } }
   } else {
     g.add(islandBase(2.4, M.tex('snow', 2), 0xdde8f4));
     for (const [x, z, s] of [[-0.6, -0.5, 3.4], [0.8, -0.8, 2.6], [0.1, 0.6, 2]]) {
@@ -81,34 +92,34 @@ export function mountMap(ui, go) {
   for (let i = 0; i < pts.length - 1; i++) { mids.push(pts[i]); mids.push(new THREE.Vector3((pts[i].x + pts[i + 1].x) * 0.15, 0.45, (pts[i].z + pts[i + 1].z) / 2)); }
   mids.push(pts[pts.length - 1]);
   const curve = new THREE.CatmullRomCurve3(mids);
-  const N = 70; const beads = [];
+  const N = 150; const beads = [];
   const lit = M.gold(), dim = M.std(0x7a8a9a, { metalness: .3 });
   for (let k = 0; k <= N; k++) {
     const p = curve.getPoint(k / N);
     let near = false; for (const q of pts) if (p.distanceTo(q) < 2.6) near = true;
     if (near) continue;
     const c = coin(); c.scale.setScalar(0.55); c.rotation.x = -Math.PI / 2; c.position.copy(p);
-    const seg = Math.min(4, Math.floor(k / N * 4 + 0.0001));
+    const seg = Math.min(ISLANDS.length - 2, Math.floor(k / N * (ISLANDS.length - 1) + 0.0001));
     c.material = islandUnlocked(seg + 1) ? lit : dim;
     scene.add(c); beads.push(c);
   }
 
   const boats = [];
-  for (const [x, z] of [[-5.5, 6], [5, -6], [-5, -14]]) { const b = boat(); b.scale.setScalar(0.5); b.position.set(x, 0.1, z); scene.add(b); boats.push(b); }
+  for (const [x, z] of [[-5.5, 6], [5, -6], [-5, -14], [5, -31], [-5, -40]]) { const b = boat(); b.scale.setScalar(0.5); b.position.set(x, 0.1, z); scene.add(b); boats.push(b); }
   const s2 = ship(); s2.scale.setScalar(0.4); s2.position.set(5.5, 0, 9); s2.rotation.y = 0.8; scene.add(s2);
   const clouds = [];
-  for (let i = 0; i < 8; i++) { const c = cloudSprite(6); c.position.set(-12 + Math.random() * 24, 7 + Math.random() * 3, 12 - i * 5); scene.add(c); clouds.push(c); }
+  for (let i = 0; i < 14; i++) { const c = cloudSprite(6); c.position.set(-12 + Math.random() * 24, 7 + Math.random() * 3, 12 - i * 5); scene.add(c); clouds.push(c); }
 
   // camera pans along the map; start at the newest unlocked island
-  let cur = 0; for (let i = 0; i < 5; i++) if (islandUnlocked(i)) cur = i;
-  let camZ = THREE.MathUtils.clamp(POS[cur][1], -16, 8), targetZ = camZ, dragY = null, moved = 0;
+  let cur = 0; for (let i = 0; i < ISLANDS.length; i++) if (islandUnlocked(i)) cur = i;
+  let camZ = THREE.MathUtils.clamp(POS[cur][1], Z0, 8), targetZ = camZ, dragY = null, moved = 0;
   const placeCam = () => { camera.position.set(0, 25, camZ + 13); camera.lookAt(0, 0, camZ - 1); };
   placeCam();
 
   const cv = renderer.domElement;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
   const down = (e) => { dragY = e.clientY; moved = 0; };
-  const move = (e) => { if (dragY == null) return; const d = e.clientY - dragY; dragY = e.clientY; moved += Math.abs(d); targetZ = THREE.MathUtils.clamp(targetZ - d * 0.045, -16, 8); };
+  const move = (e) => { if (dragY == null) return; const d = e.clientY - dragY; dragY = e.clientY; moved += Math.abs(d); targetZ = THREE.MathUtils.clamp(targetZ - d * 0.045, Z0, 8); };
   const up = (e) => {
     if (dragY != null && moved < 8) {
       const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -126,13 +137,13 @@ export function mountMap(ui, go) {
     const el = h('div', { class: `island-tag ${locked ? 'locked' : ''}`, onClick: () => openLevel(i) },
       locked ? icon('lock', 'lock') : null,
       h('div', { class: 'stroke' }, locked ? isl.name : `${i + 1}. ${isl.name}`),
-      locked ? h('div', { class: 'stroke tiny' }, 'LOCKED') : h('div', { class: 'st stroke' }, '★ ', `${state.stars[i]}/3`));
+      locked ? h('div', { class: 'stroke tiny' }, 'LOCKED') : h('div', { class: 'st stroke' }, '★ ', `${worldStars(i)}/${PER_WORLD * 3}`));
     return el;
   });
   const energy = counter('heart', 0, () => openShop());
   const timer = h('div', { class: 'tiny stroke', style: { textAlign: 'center', marginTop: '2px' } });
   const ts = totalStars();
-  const prog = bar(ts / 15, '', true);
+  const prog = bar(ts / (STAGES * 3), '', true);
   const progLabel = h('span', { class: 'stroke' });
   state.mapChests = state.mapChests || [];
   const chestBtn = (idx, need, ic) => h('button', {
@@ -151,7 +162,7 @@ export function mountMap(ui, go) {
     const ms = tickEnergy();
     energy.set(state.energy); energy.el.querySelector('.val').textContent = `${state.energy}/${ENERGY_MAX}`;
     timer.textContent = ms ? `+1 in ${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}` : 'FULL';
-    progLabel.textContent = `MAP PROGRESS ★ ${totalStars()}/15`;
+    progLabel.textContent = `MAP PROGRESS ★ ${totalStars()}/${STAGES * 3}`;
   }
   onEconomyChange(refresh);
 
@@ -166,36 +177,45 @@ export function mountMap(ui, go) {
     h('div', { class: 'side-col', style: { left: '10px', top: 'calc(120px + var(--safe-top))' } }, side('trophy', 'PASS', openPass), side('level', 'QUESTS', openQuests), side('event', 'SPIN', openSpin)),
     h('div', { style: { position: 'absolute', left: '10px', right: '10px', bottom: 'calc(84px + var(--safe-bottom))' } },
       goldButton(h('span', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, h('span', { style: { fontSize: '26px', lineHeight: '20px' } }, '∞'), `ENDLESS EXPEDITION ${state.endless.level}`, h('span', { class: 'row', style: { gap: '2px', fontSize: '15px' } }, icon('heart'), ENERGY_COST)), () => {
-        if (!islandUnlocked(1)) { toast('Earn a star on SUNSTONE ISLE to unlock'); return; }
+        if (!islandUnlocked(1)) { toast('Clear stage 1 to unlock'); return; }
         tickEnergy();
         if (state.energy < ENERGY_COST) { toast('Not enough energy'); openShop(); return; }
         state.energy -= ENERGY_COST; save(); go('game', { endless: state.endless.level });
       }, { cls: 'wide' })),
-    h('div', { class: 'panel map-progress' }, chestBtn(0, 7, 'chestL'), h('div', { class: 'mid' }, progLabel, prog.el), chestBtn(1, 15, 'chestP'))));
+    h('div', { class: 'panel map-progress' }, chestBtn(0, 30, 'chestL'), h('div', { class: 'mid' }, progLabel, prog.el), chestBtn(1, 150, 'chestP'))));
   refresh();
   const iv = setInterval(refresh, 1000);
 
   function help() {
     modal('HOW TO PLAY', h('div', { style: { fontFamily: 'system-ui', fontWeight: 600, fontSize: '14px', lineHeight: 1.5 } },
-      h('p', {}, 'Tap an island to start its stage. Each stage costs 5 energy; energy refills over time.'),
+      h('p', {}, 'There are 10 worlds with 10 stages each. Tap an island to choose a stage. Each stage costs 5 energy; energy refills over time.'),
       h('p', {}, '★ Reach the treasure chest   ★ Find all 3 Sunstone relics   ★ Finish without losing a heart'),
-      h('p', {}, 'Earn at least one star on an island to unlock the next.')));
+      h('p', {}, 'Clear a stage to unlock the next one. Clear all 10 to reach a new world.')));
   }
 
   function openLevel(i) {
     sfx.click();
-    const isl = ISLANDS[i];
-    if (!islandUnlocked(i)) { toast(`Earn a star on ${ISLANDS[i - 1].name} first`); return; }
-    const starsRow = h('div', { class: 'result-stars' }, [0, 1, 2].map((k) => { const s = icon('star'); if (k >= state.stars[i]) s.classList.add('off'); return s; }));
-    modal(`${i + 1}. ${isl.name}`, h('div', { style: { textAlign: 'center' } }, starsRow,
-      h('div', { style: { fontFamily: 'system-ui', fontWeight: 600, fontSize: '13px', color: '#cfe0ff', marginBottom: '10px' } },
-        state.best[i] ? `Best: ${state.best[i]} coins` : 'Not explored yet'),
+    const isl = ISLANDS[i], first = i * PER_WORLD;
+    if (!islandUnlocked(i)) { toast(`Finish ${ISLANDS[i - 1].name} first`); return; }
+    let sel = first; for (let k = 0; k < PER_WORLD; k++) if (stageUnlocked(first + k)) sel = first + k;
+    const nameEl = h('div', { class: 'stage-name stroke' }), info = h('div', { class: 'stage-info' });
+    const cells = Array.from({ length: PER_WORLD }, (_, k) => {
+      const n = first + k, open = stageUnlocked(n);
+      return h('button', { class: `stage-cell ${open ? '' : 'locked'} ${k === PER_WORLD - 1 ? 'final' : ''}`, 'aria-label': `Stage ${n + 1}`, onClick: () => { if (!open) { toast(`Clear stage ${n} first`); return; } sfx.click(); sel = n; pickStage(); } },
+        open ? h('b', {}, String(n + 1)) : icon('lock'), h('span', {}, [0, 1, 2].map((j) => { const st = icon('star'); if (j >= state.stars[n]) st.classList.add('off'); return st; })));
+    });
+    function pickStage() {
+      cells.forEach((c, k) => c.classList.toggle('sel', first + k === sel)); nameEl.textContent = stageName(sel);
+      info.textContent = state.best[sel] ? `Best: ${state.best[sel]} coins` : sel % PER_WORLD === PER_WORLD - 1 ? 'Final challenge of this world' : 'Not explored yet';
+    }
+    modal(`${i + 1}. ${isl.name}`, h('div', { style: { textAlign: 'center' } }, h('div', { class: 'stage-grid' }, cells), nameEl, info,
       goldButton(h('span', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, 'PLAY', h('span', { class: 'row', style: { gap: '2px', fontSize: '16px' } }, icon('heart'), ENERGY_COST)), () => {
         tickEnergy();
         if (state.energy < ENERGY_COST) { toast('Not enough energy'); openShop(); return; }
         state.energy -= ENERGY_COST; if (state.energy < ENERGY_MAX && state.energy + ENERGY_COST >= ENERGY_MAX) state.energyTs = Date.now(); save();
-        closeModal(); go('game', { island: i });
+        closeModal(); go('game', { stage: sel });
       }, { cls: 'wide' })));
+    pickStage();
     document.querySelectorAll('.modal .btn-gold svg').forEach((s) => { s.style.width = '22px'; s.style.height = '22px'; });
   }
 
@@ -204,15 +224,15 @@ export function mountMap(ui, go) {
     scene, camera,
     update(dt, el) {
       camZ += (targetZ - camZ) * Math.min(1, dt * 6); placeCam();
-      sun.position.set(6, 16, camZ + 8); sun.target.position.set(0, 0, camZ);
+      sea.position.z = Math.round(camZ / 10) * 10; sun.position.set(6, 16, camZ + 8); sun.target.position.set(0, 0, camZ);
       if (sea.userData.scroll) sea.userData.scroll.offset.x = el * 0.01;
       beads.forEach((b, k) => { b.position.y = 0.45 + Math.sin(el * 3 + k * 0.5) * 0.05; });
       boats.forEach((b, k) => { b.position.y = 0.1 + Math.sin(el * 1.5 + k) * 0.06; b.rotation.z = Math.sin(el + k) * 0.08; });
       clouds.forEach((c) => { c.position.x += dt * 0.4; if (c.position.x > 14) c.position.x = -14; });
-      islands.forEach((g, i) => { g.position.y = 0.3 + Math.sin(el * 0.8 + i) * 0.04; scene.traverse; });
+      islands.forEach((g, i) => { g.position.y = 0.3 + Math.sin(el * 0.8 + i) * 0.04; });
       const { w: W, h: H } = size();
       tags.forEach((t, i) => {
-        v.set(POS[i][0], i === 3 || i === 4 ? 4.5 : 3.2, POS[i][1] - 0.5).project(camera);
+        v.set(POS[i][0], i === 3 || i === 4 ? 4.5 : 3.4, POS[i][1] - 0.5).project(camera);
         t.style.left = `${(v.x * 0.5 + 0.5) * W}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * H}px`;
         t.style.display = v.z < 1 && v.y > -0.55 && v.y < 0.7 ? '' : 'none';
       });
