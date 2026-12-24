@@ -1,4 +1,4 @@
-# Sunstone Quest: Jungle Relics
+# Sunstone Warriors
 3D jungle adventure game (Three.js + Capacitor for Android).
 
 - `npm install && npm run dev` to play in the browser

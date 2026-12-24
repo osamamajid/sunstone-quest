@@ -169,6 +169,17 @@ export function tex(name, ...args) {
   return cache.get(key);
 }
 
+const faded = new Map();
+/** copy of a material that dissolves close to the camera, so trees never hide the hero */
+export function nearFade(m) {
+  if (faded.has(m)) return faded.get(m);
+  const c = m.clone(); c.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { float nf = smoothstep(5.0, 7.2, vViewPosition.z), n1 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (nf < n1 + 0.001) discard; }`);
+  }; c.customProgramCacheKey = () => 'nearfade'; faded.set(m, c); faded.set(c, c); return c;
+}
+export const fadeTree = (g) => { g.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) o.material = nearFade(o.material); }); return g; };
+
 export function mat(key, make) {
   if (!cache.has('m:' + key)) { const m = make(); m.userData.shared = true; cache.set('m:' + key, m); }
   return cache.get('m:' + key);

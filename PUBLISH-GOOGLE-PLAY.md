@@ -1,6 +1,6 @@
-# نشر Sunstone Quest على Google Play
+# نشر Sunstone Warriors على Google Play
 
-المشروع جاهز للبناء: `applicationId = com.osamamajid.sunstonequest`، و`targetSdk = 36` (المطلوب من Google Play منذ 31 أغسطس 2026)، و`versionCode 1` / `versionName 1.0.0`.
+المشروع جاهز للبناء: `applicationId = com.osamamajid.sunstonequest`، و`targetSdk = 36` (المطلوب من Google Play منذ 31 أغسطس 2026)، و`versionCode 5` / `versionName 1.0.0`.
 
 ## 1) تشغيل اللعبة على جهازك أولاً
 ```bash
@@ -19,7 +19,7 @@ npx cap sync android
 
 ## 3) Google Play Console
 1. أنشئ حساب مطوّر على https://play.google.com/console (رسوم لمرة واحدة، مع التحقق من الهوية).
-2. **Create app**: الاسم `Sunstone Quest: Jungle Relics`، النوع Game، مجاني (Free).
+2. **Create app**: الاسم `Sunstone Warriors`، النوع Game، مجاني (Free).
 3. املأ **App content**:
    - رابط سياسة الخصوصية: انشر الملف `store/privacy-policy.html` على أي رابط عام (مثل GitHub Pages)، ثم ضع الرابط.
    - Ads: لا يوجد.

@@ -178,7 +178,7 @@ body { font-family: var(--font); color: var(--text); user-select: none; -webkit-
   filter: drop-shadow(0 3px 0 #6b3500) drop-shadow(0 0 1px #3a1c00) drop-shadow(0 5px 4px rgba(0,0,0,.5));
 }
 .logo .t1 { font-size: 46px; }
-.logo .t2 { font-size: 54px; }
+.logo .t2 { font-size: 47px; }
 .logo .ribbon {
   display: inline-block; margin-top: 8px; padding: 4px 14px; font-size: 12px; color: #fff3c4; border-radius: 6px;
   background: linear-gradient(#b7712f, #6d3c16); border: 2px solid #f0c25a; text-shadow: 0 1px 0 #3e1f08;

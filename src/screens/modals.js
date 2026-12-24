@@ -126,7 +126,7 @@ export function openSettings() {
   const tog = (key, label) => greenButton(`${label}: ${state.settings[key] ? 'ON' : 'OFF'}`, () => { state.settings[key] = !state.settings[key]; setAudioSettings(state.settings); save(); openSettings(); });
   modal('SETTINGS', h('div', { style: { display: 'grid', gap: '10px' } },
     tog('sound', 'SOUND'), tog('music', 'MUSIC'),
-    h('div', { class: 'list-item' }, h('div', { class: 'grow sub' }, 'Sunstone Quest: Jungle Relics v1.0. Your progress is saved on this device only. The game collects no personal data.')),
+    h('div', { class: 'list-item' }, h('div', { class: 'grow sub' }, 'Sunstone Warriors v1.4. Your progress is saved on this device only. The game collects no personal data.')),
     greenButton('RESET PROGRESS', () => {
       modal('RESET?', h('div', { style: { textAlign: 'center' } }, h('p', {}, 'This deletes all stars, coins and outfits on this device.'),
         goldButton('YES, RESET', () => resetSave(), { cls: 'wide' })));

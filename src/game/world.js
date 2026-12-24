@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { M, THEMES, tex } from '../three/materials.js';
+import { M, THEMES, tex, fadeTree } from '../three/materials.js';
 import * as P from '../three/props.js';
 import { createEnemy, SPECIES, speciesFor } from '../three/enemies.js';
 import { growGrass } from '../three/fx.js';
@@ -180,7 +180,7 @@ export function createWorld(scene, themeKey) {
       else if (kind === 'bush') m = P.bush(s);
       else if (kind === 'waterfall') { m = P.waterfall(2 * s, 6 * s); W.animated.push(m); dyn.add(m); m.position.set(x, top, z); m.rotation.y = rot; return m; }
       else if (kind === 'torch') { m = P.torch(false); W.animated.push(m); dyn.add(m); m.position.set(x, top, z); return m; }
-      m.position.set(x, top, z); m.rotation.y = rot; if (!['palm', 'pine', 'maple', 'crystal', 'cactus', 'mushroom'].includes(kind)) m.scale.multiplyScalar(kind === 'rock' || kind === 'temple' ? 1 : s);
+      if (['palm', 'pine', 'maple', 'cactus', 'crystal'].includes(kind)) fadeTree(m); m.position.set(x, top, z); m.rotation.y = rot; if (!['palm', 'pine', 'maple', 'crystal', 'cactus', 'mushroom'].includes(kind)) m.scale.multiplyScalar(kind === 'rock' || kind === 'temple' ? 1 : s);
       statics.add(m); return m;
     },
     backdrop(len) {
@@ -192,8 +192,8 @@ export function createWorld(scene, themeKey) {
           g.position.set(x, -1, z); statics.add(g);
           const topY = g.geometry.parameters.height / 2 - 1;
           if (th.deco) { const k = th.deco === 'pillar' ? 'temple' : th.deco; B.deco(k, x, z, topY, k === 'temple' ? 0.45 : k === 'maple' ? 1.4 : 2.2, rand() * 6); }
-          else if (th.ground === 'snow') { const p = P.pine(3); p.position.set(x, topY, z); statics.add(p); }
-          else if (th.ground !== 'basalt') { const p = P.palm(4, 0.3, rand() * 6); p.position.set(x + (rand() - .5) * 3, topY, z); statics.add(p); }
+          else if (th.ground === 'snow') { const p = fadeTree(P.pine(3)); p.position.set(x, topY, z); statics.add(p); }
+          else if (th.ground !== 'basalt') { const p = fadeTree(P.palm(4, 0.3, rand() * 6)); p.position.set(x + (rand() - .5) * 3, topY, z); statics.add(p); }
           else { const c = new THREE.Mesh(new THREE.ConeGeometry(3, 6, 8), M.tex('basalt', 1)); c.position.set(x, topY + 3, z); statics.add(c); }
         }
       }

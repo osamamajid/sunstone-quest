@@ -1,0 +1,11 @@
+<!-- copy to the project root and open with "npx vite" to render the icon art -->
+<body style="margin:0;background:#000"><script type="module">
+import * as T from 'three'; import {loadHeroes,createHero} from '/src/three/hero.js'; import {createEnemy} from '/src/three/enemies.js';
+await loadHeroes();const r=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.15;r.setClearColor(0,0);document.body.append(r.domElement);
+const scene=(rim)=>{const s=new T.Scene();s.add(new T.HemisphereLight(0xffffff,0x584a3a,1.5));const d=new T.DirectionalLight(0xfff0d8,3.4);d.position.set(2.5,3,4);s.add(d);for(const x of [-4,4]){const e=new T.DirectionalLight(rim,3.2);e.position.set(x,2.5,-3.5);s.add(e)}return s};
+const st=(o)=>({pos:new T.Vector3(),yaw:0,vel:new T.Vector3(),wind:0,atk:0,hit:0,hurt:0,dead:0,...o});
+window.icon=(fov,N=2048)=>{r.setSize(N,N);const s=scene(0xffd070),c=createEnemy('guard','jungle');s.add(c.group);for(let k=0;k<60;k++)c.update(1/60,st({wind:.6}));const w=new T.Vector3();c.group.updateWorldMatrix(true,true);c.group.traverse(o=>{if(o.isBone&&o.name==='head')o.getWorldPosition(w)});const m=new T.PerspectiveCamera(fov,1,.05,50);m.position.set(w.x+.25,w.y+.02,w.z+2);m.lookAt(w.x+.02,w.y+.09,w.z);r.render(s,m);return r.domElement.toDataURL()};
+window.group=()=>{r.setSize(2048,1000);const s=scene(0xffe090);const add=(k,t,x,z,y,sz,o={})=>{const c=createEnemy(k,t,sz||1);s.add(c.group);for(let q=0;q<70;q++)c.update(1/60,st({pos:new T.Vector3(x,0,z),yaw:y,wind:1,...o}))};
+add('golem','jungle',2.35,-1.4,-.3,1.35);add('guard','jungle',.85,-.9,-.1);add('skeleton','jungle',2.85,.5,-.45);
+const h=createHero(0,0);h.setWeapon(1);s.add(h.group);h.group.position.set(1.5,0,.9);h.group.rotation.y=-.75;for(let k=0;k<30;k++)h.update(1/60,'idle',0);h.attack();for(let k=0;k<11;k++)h.update(1/60,'idle',0);h.group.traverse(o=>{if(o.material&&o.material.blending===T.AdditiveBlending)o.visible=false});
+const m=new T.PerspectiveCamera(26,2.048,.05,50);m.position.set(.75,1.35,6.2);m.lookAt(.55,1.05,0);r.render(s,m);return r.domElement.toDataURL()};document.title='ok'</script>

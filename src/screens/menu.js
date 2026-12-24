@@ -89,8 +89,8 @@ export function mountMenu(ui, go) {
       h('span', { class: 'leaf', style: { left: '-18px', top: '8px', transform: 'rotate(-30deg)' } }),
       h('span', { class: 'leaf', style: { right: '-18px', top: '14px', transform: 'rotate(200deg)' } }),
       h('span', { class: 'leaf', style: { left: '-10px', bottom: '-6px', transform: 'rotate(20deg)' } }),
-      h('span', { class: 't1' }, 'SUNSTONE'), h('span', { class: 't2' }, 'QUEST'),
-      h('div', { class: 'ribbon' }, 'JUNGLE RELICS')));
+      h('span', { class: 't1' }, 'SUNSTONE'), h('span', { class: 't2' }, 'WARRIORS'),
+      h('div', { class: 'ribbon' }, 'TEMPLE GUARDIANS')));
   ui.append(h('div', { class: 'screen' }, logo,
     h('div', { class: 'menu-bottom' }, start, h('div', { class: 'sub stroke' }, 'EXPLORE • DISCOVER • COLLECT'), loading.el, tip)));
 

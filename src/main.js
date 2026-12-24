@@ -49,5 +49,5 @@ const start = () => go(qs.get('screen') || 'menu', { stage: Number(qs.get('stage
 
 // Characters load once behind a short loading screen; if a file is missing the game still starts with simple heroes.
 const fill = document.createElement('i'), boot = document.createElement('div'); boot.className = 'boot';
-boot.innerHTML = '<b>SUNSTONE QUEST</b><span></span>'; boot.querySelector('span').append(fill); document.getElementById('app').append(boot);
+boot.innerHTML = '<b>SUNSTONE WARRIORS</b><span></span>'; boot.querySelector('span').append(fill); document.getElementById('app').append(boot);
 loadHeroes((k) => { fill.style.width = `${Math.round(k * 100)}%`; }).catch((e) => console.warn('heroes', e)).then(() => { start(); setTimeout(() => boot.remove(), 350); });

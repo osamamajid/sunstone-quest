@@ -1,50 +1,44 @@
-# Store listing: Sunstone Quest: Jungle Relics
+# Store listing: Sunstone Warriors
 
-**App name (max 30 chars):** Sunstone Quest: Jungle Relics
+**App name (max 30 chars):** Sunstone Warriors
 **Category:** Game › Adventure
 **Tags:** Adventure, Action, Casual, 3D, Platformer
 
 ## English
 **Short description (max 80):**
-Run, jump and climb through jungle ruins to find the golden Sunstone relics!
+Fight temple guardians across 100 stages with swords, bows, axes and hammers!
 
 **Full description:**
-Grab your staff and explore five 3D islands full of ancient temples, hidden relics and cheeky jungle creatures!
+The ancient temple is awake. Pick your hero, grab a weapon and fight through 10 worlds of ruins, traps and stone guardians!
 
-ADVENTURE ACROSS 5 ISLANDS
-• Sunstone Isle: learn to run, jump, climb vines and pull temple levers
-• Emerald Jungle: dodge swinging logs and cross crumbling bridges
-• Pirate Bay: hop on drifting rafts and dodge rolling barrels
-• Volcano Keep: time your run past fire vents and boulders
-• Frost Peaks: every challenge together on icy summits
+100 STAGES IN 10 WORLDS
+• Beaches, jungle, pirate coves, volcanoes, frozen peaks, crystal caves, deserts, swamps and more
+• A giant guardian waits at the end of every world
+• Run, jump, climb vines, ride rafts and dodge logs, spikes and fire
 
-EXPLORE, DISCOVER, COLLECT
-• Collect coins and gems, and find 3 hidden Sunstone relics in every stage
-• Earn up to 3 stars per island, then open map chests and the Star Pass
-• Solve puzzles: push crates onto stone plates and open ancient gates
-• Bop creatures with your staff or jump on their heads
+SIX WEAPONS, SIX FIGHTING STYLES
+• Spear, sword, bow, battle axe, twin daggers and the ground-shaking Titan Hammer
+• Every weapon has its own moves and combos
+
+TEMPLE GUARDIANS
+• Skeleton warriors, stone golems, mummies, masked guards and flying masks
 
 MORE TO DO
-• Daily Spin, free treasure chests and daily quests
-• Unlock 5 explorer outfits
-• Simple touch controls built for one-thumb movement
+• Five heroes and unlockable outfits
+• Find 3 hidden Sunstones in every stage and earn 3 stars
+• Daily Spin, treasure chests and quests
 
 No ads. No internet needed. Progress is saved on your device.
 
 ## العربية
 **وصف قصير:**
-اركض واقفز وتسلّق بين أطلال الغابة لتجد آثار حجر الشمس الذهبية!
+قاتل حراس المعبد في 100 مرحلة بالسيف والقوس والفأس والمطرقة!
 
 **الوصف الكامل:**
-أمسك عصاك وانطلق في مغامرة ثلاثية الأبعاد عبر خمس جزر مليئة بالمعابد القديمة والكنوز المخفية والمخلوقات المشاغبة!
-• خمس جزر: جزيرة حجر الشمس، غابة الزمرد، خليج القراصنة، قلعة البركان، قمم الصقيع
-• اجمع العملات والجواهر، وابحث عن 3 آثار مخفية في كل مرحلة
-• حل الألغاز: ادفع الصناديق إلى الألواح الحجرية واسحب الروافع لفتح البوابات
-• اهزم المخلوقات بعصاك أو اقفز فوقها
-• عجلة يومية، وصناديق مجانية، ومهام يومية، و5 أزياء للمستكشف
-بدون إعلانات، وتعمل بدون إنترنت.
-
-## Data safety answers
-- Does your app collect or share user data? **No**
-- Is data encrypted in transit? Not applicable (no data leaves the device)
-- Can users request data deletion? Not applicable. Settings → Reset progress clears local data.
+استيقظ المعبد القديم! اختر بطلك وسلاحك وقاتل عبر 10 عوالم مليئة بالأطلال والفخاخ والحراس.
+• 100 مرحلة في 10 عوالم، وحارس كبير في نهاية كل عالم
+• ستة أسلحة، ولكل سلاح حركات خاصة: رمح، سيف، قوس، فأس، خنجران، ومطرقة
+• أعداء من المعبد: هياكل عظمية، عمالقة حجر، مومياءات، حراس بأقنعة ذهبية، وأقنعة طائرة
+• خمسة أبطال وملابس تُفتح مع التقدم
+• ثلاث شموس مخفية في كل مرحلة
+بدون إعلانات، وبدون إنترنت، ويُحفظ تقدمك على جهازك.
