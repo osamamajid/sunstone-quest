@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { M, THEMES, tex } from '../three/materials.js';
 import * as P from '../three/props.js';
+import { createEnemy, SPECIES, speciesFor } from '../three/enemies.js';
 import { growGrass } from '../three/fx.js';
 
 // Level builder: creates meshes and the physics/gameplay entities that game.js simulates.
@@ -17,6 +18,7 @@ function scaleBoxUV(g, w, h, d, unit = 2.5) {
 
 export function createWorld(scene, themeKey) {
   const th = typeof themeKey === 'string' ? THEMES[themeKey] : themeKey;
+  const themeName = typeof themeKey === 'string' ? themeKey : th.key || 'jungle';
   const statics = new THREE.Group(); // merged after build
   const dyn = new THREE.Group();
   scene.add(dyn);
@@ -122,8 +124,10 @@ export function createWorld(scene, themeKey) {
       W.hazards.push({ kind: 'fire', g, flame, core, min: V(x - 0.5, top, z - 0.5), max: V(x + 0.5, top + 2.8, z + 0.5), period, phase, on: false });
     },
     enemy(type, a, b, top, speed) {
-      const m = P.enemy(type); dyn.add(m);
-      W.enemies.push({ type, mesh: m, a: V(a[0], top, a[1]), b: V(b[0], top, b[1]), pos: V(a[0], top, a[1]), dir: 1, speed: speed || (type === 'crab' ? 2.6 : type === 'slime' ? 1.4 : 1.8), hp: type === 'beetle' || type === 'frost' ? 2 : 1, alive: true, t: rand() * 5, hitT: 0, vy: 0, y: top, base: top, home: V(a[0], top, a[1]) });
+      // the level names a place for an enemy; the theme decides which creature lives there
+      const boss = !!(speed && speed.boss), kind = speciesFor(themeName, W.enemies.length + Math.abs(Math.round(a[1])) , boss), S = SPECIES[kind], size = boss ? 1.55 : 0.96 + rand() * 0.12;
+      const c = createEnemy(kind, themeName, size); dyn.add(c.group);
+      W.enemies.push({ type, kind, c, mesh: c.group, S, size, boss, a: V(a[0], top, a[1]), b: V(b[0], top, b[1]), pos: V(a[0], top, a[1]), dir: 1, speed: S.speed * (boss ? 0.8 : 1), hp: boss ? 10 : S.hp, maxHp: boss ? 10 : S.hp, alive: true, t: rand() * 5, hitT: 0, y: top, base: top, home: V(a[0], top, a[1]), vel: V(), yaw: Math.atan2(b[0] - a[0], b[1] - a[1]), st: 'patrol', stT: 0, dead: 0, hit: 0, bar: null });
     },
     gate(id, x, z, top, w = 3, axis = 'x', need = 1) {
       const m = P.gate(w, 3); m.position.set(x, top, z); if (axis === 'z') m.rotation.y = Math.PI / 2; dyn.add(m);

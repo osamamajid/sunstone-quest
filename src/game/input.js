@@ -3,13 +3,14 @@ import { icon } from '../ui/icons.js';
 
 // Keyboard + on-screen joystick/buttons + drag-to-look. Read `state` each frame, then call endFrame().
 export function createInput(root, canvas) {
-  const st = { x: 0, y: 0, jump: false, jumpHeld: false, attack: false, look: 0, lookY: 0 };
+  const st = { x: 0, y: 0, jump: false, jumpHeld: false, attack: false, swap: false, look: 0, lookY: 0 };
   const keys = new Set();
   const kd = (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
     if (!keys.has(e.code)) {
       if (e.code === 'Space') { st.jump = true; st.jumpHeld = true; }
       if (e.code === 'KeyJ' || e.code === 'KeyK' || e.code === 'Enter' || e.code === 'KeyE') st.attack = true;
+      if (e.code === 'KeyC' || e.code === 'Tab') { e.preventDefault(); st.swap = true; }
     }
     keys.add(e.code);
   };
@@ -42,6 +43,8 @@ export function createInput(root, canvas) {
   const jumpB = mkBtn('jump', 'jump', 'Jump', () => { st.jump = true; st.jumpHeld = true; }, () => { st.jumpHeld = false; });
   const atkB = mkBtn('attack', 'sword', 'Attack', () => { st.attack = true; });
 
+  const swapB = mkBtn('swap', 'spear', 'Change weapon', () => { st.swap = true; });
+
   // drag anywhere on the 3D view to look around
   let lookId = null, lx = 0, ly = 0;
   const ld = (e) => { if (lookId != null) return; lookId = e.pointerId; lx = e.clientX; ly = e.clientY; };
@@ -50,11 +53,12 @@ export function createInput(root, canvas) {
   canvas.addEventListener('pointerdown', ld); window.addEventListener('pointermove', lm); window.addEventListener('pointerup', lu);
 
   const hint = h('div', { class: 'rotate-hint stroke' }, 'drag to look');
-  root.append(joy, jumpB, atkB, hint);
+  root.append(joy, jumpB, atkB, swapB, hint);
   setTimeout(() => hint.remove(), 5000);
 
   return {
     state: st,
+    setWeapon(ic) { swapB.innerHTML = ''; swapB.append(icon(ic)); atkB.innerHTML = ''; atkB.append(icon(ic)); },
     read() {
       let x = jx, y = jy;
       if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
@@ -66,7 +70,7 @@ export function createInput(root, canvas) {
       if (keys.has('KeyQ')) st.look -= 4; if (keys.has('KeyR')) st.look += 4;
       return st;
     },
-    endFrame() { st.jump = false; st.attack = false; st.look = 0; st.lookY = 0; },
+    endFrame() { st.jump = false; st.attack = false; st.swap = false; st.look = 0; st.lookY = 0; },
     dispose() {
       window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku);
       canvas.removeEventListener('pointerdown', ld); window.removeEventListener('pointermove', lm); window.removeEventListener('pointerup', lu);

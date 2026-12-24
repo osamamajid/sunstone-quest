@@ -16,7 +16,7 @@ export const LEVELS = [
 
     B.ground(0, -19.25, 8, 13.5, 0);
     B.enemy('snake', [-2.5, -17], [2.5, -17], 0);
-    B.hint(-13, 'Red button swings your staff. You can also jump on enemies!');
+    B.hint(-13, 'Red button attacks. Blue button changes weapon!');
     B.coins(-2, -20, 2, -20, 4, 0);
     B.gem(3, -24, 0);
 
@@ -25,7 +25,7 @@ export const LEVELS = [
     B.hint(-22, 'Hold forward on the vines to climb');
     B.coins(0, -27, 0, -34, 4, 4);
     B.lever(3, -33, 4, 'g1');
-    B.hint(-29, 'Swing your staff at the lever to open the gate');
+    B.hint(-29, 'Attack the lever to open the gate');
     B.relic(-3.5, -34.5, 4);
     B.gem(3, -28, 4);
 

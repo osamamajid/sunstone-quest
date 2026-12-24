@@ -6,7 +6,7 @@ import { M, skyTexture, tex } from '../three/materials.js';
 import { createHero } from '../three/hero.js';
 import { palm, temple, bush, fern, rock, chest, cloudSprite, pillar, torch } from '../three/props.js';
 import { AVATARS, state, save, xpNeeded, unclaimedQuests, canSpin, chestReadyIn, CHEST_COOLDOWN_MS } from '../state.js';
-import { openShop, openQuests, openMail, openPass, openOutfits, openSettings, openSpin, onEconomyChange, passUnclaimed, openAvatars } from './modals.js';
+import { openShop, openQuests, openMail, openPass, openOutfits, openSettings, openSpin, onEconomyChange, passUnclaimed, openAvatars, openWeapons } from './modals.js';
 import { growGrass, tickWind, skyline, createParticles, ambient } from '../three/fx.js';
 import { portrait } from '../three/portrait.js';
 import { sfx } from '../audio.js';
@@ -49,10 +49,13 @@ export function mountLobby(ui, go) {
   const clouds = [];
   for (let i = 0; i < 5; i++) { const c = cloudSprite(7); c.position.set(-16 + i * 8, 9 + Math.random() * 3, -30); scene.add(c); clouds.push(c); }
 
-  const rest = (x) => { if (x.once) x.once('greet'); return x; };
+  const rest = (x) => x; // stands in the stance of the equipped weapon
   let hero = rest(createHero(state.outfit)); hero.group.position.y = 0.4; scene.add(hero.group);
   let rotY = 0, dragX = null;
   const swapHero = () => { scene.remove(hero.group); hero = rest(createHero(state.outfit)); hero.group.position.y = 0.4; hero.group.rotation.y = rotY; scene.add(hero.group); updateAvatar(); };
+
+  // show a weapon's whole combo on the pedestal, then go back to the equipped one
+  let demo = null; const tryWeapon = (id) => { if (!hero.setWeapon) return; hero.setWeapon(id); demo = { t: 0.35, n: 0, id }; };
 
   // drag on the stage to spin the hero
   const cv = renderer.domElement;
@@ -65,6 +68,7 @@ export function mountLobby(ui, go) {
   setView({
     scene, camera,
     update(dt, el) {
+      if (demo && (demo.t -= dt) <= 0) { const k = hero.weapon.strikes.length; if (demo.n >= k * 2) { demo = null; hero.setWeapon(state.weapon); } else { const st = hero.attack(); sfx.swing(hero.weapon.key); demo.n++; demo.t = st.dur + (demo.n === k * 2 ? 0.8 : 0.12); } }
       hero.update(dt, 'idle'); tickWind(el); motes(dt, { x: 0, y: 0.5, z: 2 }); fx.update(dt, renderer.domElement.height);
       if (dragX == null) rotY += (0 - rotY) * Math.min(1, dt * 1.5);
       hero.group.rotation.y = rotY;
@@ -117,10 +121,10 @@ export function mountLobby(ui, go) {
       h('div', { style: { marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end' } }, h('div', { class: 'row', style: { gap: '6px' } }, coins.el, gems.el))),
     h('div', { class: 'spin-chip', style: { right: '10px', top: 'calc(60px + var(--safe-top))' }, onClick: () => { sfx.click(); openSpin(); } },
       icon('wheel'), h('div', {}, h('div', { class: 'stroke', style: { fontSize: '13px' } }, 'DAILY SPIN'), spinFree)),
-    h('div', { class: 'side-col', style: { left: '10px', top: '22%' } }, sideButton('shop', 'SHOP', openShop).el, quest.el, pass.el),
+    h('div', { class: 'side-col', style: { left: '10px', top: '22%' } }, sideButton('shop', 'SHOP', openShop).el, quest.el, pass.el, sideButton('axe', 'WEAPONS', () => openWeapons(() => hero.setWeapon && hero.setWeapon(state.weapon), tryWeapon)).el),
     h('div', { class: 'side-col', style: { right: '10px', top: '30%' } }, mail.el, sideButton('friend', 'HEROES', () => openAvatars(swapHero)).el, sideButton('bag', 'OUTFITS', () => openOutfits(swapHero)).el),
-    h('button', { class: 'arrow-btn', style: { left: '8px', top: '58%' }, html: icon('arrowL').outerHTML, onClick: () => cycle(-1) }),
-    h('button', { class: 'arrow-btn', style: { right: '8px', top: '58%' }, html: icon('arrowR').outerHTML, onClick: () => cycle(1) }),
+    h('button', { class: 'arrow-btn', style: { left: '8px', top: 'max(58%, calc(22% + 304px))' }, html: icon('arrowL').outerHTML, onClick: () => cycle(-1) }),
+    h('button', { class: 'arrow-btn', style: { right: '8px', top: 'max(58%, calc(22% + 304px))' }, html: icon('arrowR').outerHTML, onClick: () => cycle(1) }),
     h('div', { style: { position: 'absolute', left: '7%', right: '7%', bottom: 'calc(86px + var(--safe-bottom))' } }, mainBtn),
     navBar('lobby', (k) => {
       if (k === 'map') go('map'); else if (k === 'shop') openShop(); else if (k === 'bag') openOutfits(swapHero); else if (k === 'more') openSettings();

@@ -3,6 +3,7 @@ import { h, modal, closeModal, goldButton, greenButton, toast, bar, fmt } from '
 import { icon } from '../ui/icons.js';
 import { AVATARS, state, save, ENERGY_MAX, OUTFITS, QUEST_DEFS, questsToday, totalStars, canSpin, markSpun, resetSave } from '../state.js';
 import { sfx, setAudioSettings } from '../audio.js';
+import { WEAPONS } from '../three/weapons.js';
 import { portrait } from '../three/portrait.js';
 
 let refresh = () => {};
@@ -54,7 +55,7 @@ export function openMail() {
     h('div', { class: 'list-item' }, icon('mail'), h('div', { class: 'grow' }, h('div', {}, 'Welcome, Explorer!'), h('div', { class: 'sub' }, 'A gift to start your quest: ' + rewardText(r))),
       state.mailClaimed ? h('span', { class: 'sub' }, '✔ Claimed') : greenButton('CLAIM', () => { state.mailClaimed = true; give(r); toast(rewardText(r)); openMail(); })),
     h('div', { class: 'list-item' }, icon('info'), h('div', { class: 'grow' }, h('div', {}, 'How to play'),
-      h('div', { class: 'sub' }, 'Joystick to run • Green button to jump • Red button to swing your staff and pull levers. Hold forward on vines to climb.')))));
+      h('div', { class: 'sub' }, 'Joystick to run • Green button to jump • Red button to attack and pull levers • Small blue button to change weapon. Hold forward on vines to climb.')))));
   styleIcons();
 }
 
@@ -94,6 +95,21 @@ export function openOutfits(onEquip) {
     return h('div', { class: 'list-item' }, sw, h('div', { class: 'grow' }, o.name), btn);
   })));
   document.querySelectorAll('.modal .btn-green svg').forEach((s) => { s.style.width = '20px'; s.style.height = '20px'; });
+}
+
+export function openWeapons(onEquip, onTry) {
+  modal('WEAPONS', h('div', { style: { maxHeight: '64vh', overflowY: 'auto' } }, WEAPONS.map((w) => {
+    const own = state.weapons.includes(w.id), eq = state.weapon === w.id; let btn;
+    if (eq) btn = h('span', { class: 'sub' }, 'EQUIPPED');
+    else if (own) btn = greenButton('USE', (e) => { state.weapon = w.id; sfx.equip(); changed(); onEquip && onEquip(); openWeapons(onEquip, onTry); });
+    else btn = greenButton(h('span', { class: 'row', style: { gap: '4px' } }, icon(w.gemPrice ? 'gem' : 'coin'), fmt(w.price)), () => {
+      if ((w.gemPrice ? state.gems : state.coins) < w.price) { toast(w.gemPrice ? 'Not enough gems' : 'Not enough coins'); return; }
+      if (w.gemPrice) state.gems -= w.price; else state.coins -= w.price;
+      state.weapons.push(w.id); state.weapon = w.id; sfx.reward(); changed(); onEquip && onEquip(); toast(`${w.name} unlocked!`); openWeapons(onEquip, onTry);
+    });
+    return h('div', { class: `list-item weapon-item ${eq ? 'on' : ''}` }, icon(w.icon), h('div', { class: 'grow', onClick: () => { closeModal(); onTry && onTry(w.id); } }, h('div', {}, w.name), h('div', { class: 'sub' }, w.info), h('div', { class: 'sub', style: { color: '#ffd84a' } }, '▶ Tap to preview')), btn);
+  })));
+  styleIcons(40); document.querySelectorAll('.modal .btn-green svg').forEach((s) => { s.style.width = '20px'; s.style.height = '20px'; });
 }
 
 export function openAvatars(onPick) {

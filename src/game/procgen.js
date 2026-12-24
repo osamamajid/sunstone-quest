@@ -186,7 +186,7 @@ export function expedition(n) {
 // Turns a plan into a theme (with its time of day) and a build function.
 function realize(p, seed) {
   const base = THEMES[p.theme], tod = TIMES[p.time];
-  const th = { ...base, seed: seed & 0x7fffffff };
+  const th = { ...base, key: p.theme, seed: seed & 0x7fffffff };
   if (tod.mix) {
     th.sky = base.sky.map((c, i) => hex(mixHex(c, tod.sky[i], tod.mix)));
     th.fog = mixHex(hex(base.fog), hex(tod.fog), tod.mix);
@@ -207,6 +207,7 @@ function realize(p, seed) {
     p.types.forEach((t, i) => {
       if (i > 0 && i % 3 === 0) { const g = ground(B, c, 6, 8); B.checkpoint(c.x + 3, g.z0 - 2, c.top); }
       const zStart = c.z; const g = SEG[t](B, c); marks.push({ t, from: +zStart.toFixed(1), to: +c.z.toFixed(1), top: c.top });
+      if (p.boss && i === p.types.length - 1) { const m = (g.z0 + g.z1) / 2; B.enemy('boss', [c.x - 2.2, m], [c.x + 2.2, m], c.top, { boss: true }); } // guardian of the world
       if (relicAt.has(i)) {
         const zr = (g.z0 + g.z1) / 2, side = r() < 0.5 ? -1 : 1, half = (g.w || 8) / 2 - 0.9;
         if (half > 1.5 && r() < 0.4 && !['crate', 'levers', 'barrels', 'spikes'].includes(t)) { B.block(c.x + side * half, zr, 1.4, 1.4, c.top + 1.2, 1.2); B.relic(c.x + side * half, zr, c.top + 1.2); }
@@ -245,8 +246,9 @@ function planStage(s, seed) {
     } while ((t === last || (pool.length > 4 && t === prev) || (i === 0 && ['levers', 'crate', 'stepsDown'].includes(t))) && guard < 30);
     types.push(t); prev = last; last = t;
   }
+  if (s >= 2 && k !== PER_WORLD - 1 && !types.includes('arena')) types.splice(Math.ceil(types.length / 2), 0, 'arena'); // there is always a fight
   if (k === PER_WORLD - 1) types.push('arena', 'gap', 'arena'); // each world ends with a gauntlet
-  return { theme, time, diff, types, r, name: `${pick(r, WORDS[theme].a)} ${pick(r, WORDS[theme].b)}` };
+  return { theme, time, diff, types, r, boss: k === PER_WORLD - 1, name: `${pick(r, WORDS[theme].a)} ${pick(r, WORDS[theme].b)}` };
 }
 function stageSeed(s) {
   for (let i = table.length; i <= s; i++) { // chosen in order, so no two stages ever share a layout or a name within a world

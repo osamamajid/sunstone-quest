@@ -10,7 +10,7 @@ import { state } from '../state.js';
 import { sfx, playMusic } from '../audio.js';
 
 const TIPS = [
-  'Tip: Swing your staff near a lever to pull it.',
+  'Tip: Attack near a lever to pull it.',
   'Tip: Find all 3 Sunstone relics in a stage for an extra star.',
   'Tip: Jump on a creature to knock it out.',
   'Tip: Touch a totem to save your progress in a stage.',

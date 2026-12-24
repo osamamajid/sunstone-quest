@@ -10,7 +10,8 @@ import { createWorld } from './world.js';
 import { expedition, campaign } from './procgen.js';
 import { createInput } from './input.js';
 import { state, save, ISLANDS, PER_WORLD, STAGES, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
-import { sfx, playMusic } from '../audio.js';
+import { sfx, playMusic, setBattle } from '../audio.js';
+import { WEAPONS, arrowMesh } from '../three/weapons.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const HW = 0.3, HH = 1.55;
@@ -79,7 +80,8 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
   function say(text, secs = 3) { prompt.textContent = text; prompt.style.display = ''; promptT = secs; }
   function banner(text) { const b = h('div', { class: 'banner' }, text); hud.append(b); setTimeout(() => b.remove(), 1500); }
   say(exp ? `${exp.subtitle}: ${exp.name}` : `STAGE ${stage + 1} • ${isl.name}`, 2.6);
-  playMusic(th.music, th.root);
+  playMusic(th.music, th.root, 'war');
+  input.setWeapon((WEAPONS[state.weapon] || WEAPONS[0]).icon);
 
   // ---------- collision helpers ----------
   const overlap = (p, s) => p.x + HW > s.min.x && p.x - HW < s.max.x && p.z + HW > s.min.z && p.z - HW < s.max.z && p.y + HH > s.min.y && p.y < s.max.y - 1e-4;
@@ -223,7 +225,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
       const tvx = want.x * RUN, tvz = want.z * RUN;
       P.vel.x += THREE.MathUtils.clamp(tvx - P.vel.x, -acc * dt, acc * dt);
       P.vel.z += THREE.MathUtils.clamp(tvz - P.vel.z, -acc * dt, acc * dt);
-      if (wantLen > 0.1) P.facing = lerpAngle(P.facing, Math.atan2(want.x, want.z), Math.min(1, dt * 14));
+      if (wantLen > 0.1) if (P.pendingHit <= 0 || P.aim == null) P.facing = lerpAngle(P.facing, Math.atan2(want.x, want.z), Math.min(1, dt * 11));
       if (P.buffer > 0 && P.coyote > 0) { P.vel.y = JUMP; P.buffer = 0; P.coyote = 0; P.grounded = false; P.ground = null; hero.squash(3.4); fx.dust(P.pos, 6, dustCol); sfx.jump(); }
       P.noCut = (P.noCut || 0) - dt;
       if (!inp.jumpHeld && P.vel.y > 3 && P.noCut <= 0) P.vel.y -= GRAV * 1.2 * dt; // short hop
@@ -243,57 +245,90 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
 
     // ----- attack / interact -----
     P.cd -= dt;
-    if (inp.attack && P.cd <= 0 && !P.climb) { P.cd = 0.42; hero.attack(); sfx.swing(); P.pendingHit = 0.12; }
+    if (inp.swap) swapWeapon();
+    if (inp.attack) P.atkBuf = 0.18; else P.atkBuf = (P.atkBuf || 0) - dt; // a tap slightly early still counts
+    if (P.atkBuf > 0 && P.cd <= 0 && !P.climb) {
+      P.atkBuf = 0; const wp = WEAPONS[state.weapon] || WEAPONS[0], st = hero.attack() || wp.strikes[0]; P.strike = st; P.cd = Math.max(st.cd || wp.cd, st.hit + 0.05); P.pendingHit = st.hit; P.ranged = !!wp.ranged;
+      // turn toward the closest target and step into the blow
+      const tg = nearestEnemy(wp.ranged ? 15 : st.reach + 1.1, wp.ranged ? 0.35 : -0.2); if (tg) P.aim = Math.atan2(tg.pos.x - P.pos.x, tg.pos.z - P.pos.z); else P.aim = null; P.target = tg;
+      if (!wp.ranged && P.grounded && wantLen < 0.2) { const f = P.aim ?? P.facing, d = tg ? tg.pos.distanceTo(P.pos) : 0; if (tg && d > 1.2) { P.vel.x += Math.sin(f) * 3.4; P.vel.z += Math.cos(f) * 3.4; } }
+      if (wp.ranged) sfx.draw(); else sfx.swing(wp.key);
+    }
     if (P.pendingHit > 0) {
+      if (P.aim != null) P.facing = lerpAngle(P.facing, P.aim, Math.min(1, dt * 22));
       P.pendingHit -= dt;
       if (P.pendingHit <= 0) {
-        P.pendingHit = -1;
+        P.pendingHit = -1; const st = P.strike;
         const f = V(Math.sin(P.facing), 0, Math.cos(P.facing));
-        for (const e of W.enemies) {
-          if (!e.alive) continue;
-          const rel = V(e.pos.x - P.pos.x, 0, e.pos.z - P.pos.z); const d = rel.length();
-          if (d < 2 && Math.abs(e.y - P.pos.y) < 1.4 && (d < 0.8 || rel.normalize().dot(f) > 0.15)) damageEnemy(e, f);
+        if (P.ranged) shoot(f);
+        else {
+          if (st.slam) { shake = Math.max(shake, 0.55); sfx.slam(); const at = V(P.pos.x + f.x * 1.2, P.pos.y + 0.05, P.pos.z + f.z * 1.2); fx.land(at, 1.5, dustCol); fx.burst(16, at, { color: [0xffd070, 0xff8a2a, 0xffffff], speed: 6, up: 3, g: 9, life: 0.45, size: 0.3, star: 1, add: 1 }); }
+          for (const e of W.enemies) {
+            if (!e.alive) continue;
+            const rel = V(e.pos.x - P.pos.x, 0, e.pos.z - P.pos.z), d = rel.length() - (e.size - 1) * 0.5;
+            if (d < st.reach && Math.abs(e.y - P.pos.y) < 1.5 + e.size * 0.3 && (d < 0.8 || rel.normalize().dot(f) > st.arc)) damageEnemy(e, st.slam ? rel.normalize() : f, st.dmg);
+          }
         }
         for (const l of W.levers) if (!l.on && l.pos.distanceTo(P.pos) < 2.1) { l.on = true; sfx.lever(); say('The gate is opening!', 2); }
       }
     }
+    // arrows in flight
+    for (const a of arrows) {
+      if (!a.live) continue; a.t += dt; const sp = 26 * dt;
+      if (a.target && a.target.alive) { const d = V(a.target.pos.x - a.m.position.x, a.target.y + 0.6 * a.target.S.h * a.target.size - a.m.position.y, a.target.pos.z - a.m.position.z).normalize(); a.dir.lerp(d, Math.min(1, dt * 9)).normalize(); } else a.dir.y -= dt * 0.12;
+      a.m.position.addScaledVector(a.dir, sp); a.m.lookAt(V().copy(a.m.position).add(a.dir));
+      if (Math.floor(a.t * 60) % 2 === 0) fx.emit({ x: a.m.position.x, y: a.m.position.y, z: a.m.position.z, color: 0xffe9b0, size: 0.13, life: 0.22, a: 0.6, add: 1 });
+      let gone = a.t > 0.9;
+      for (const e of W.enemies) if (e.alive && Math.hypot(e.pos.x - a.m.position.x, e.pos.z - a.m.position.z) < 0.55 * e.size + 0.1 && Math.abs(e.y + 0.55 * e.S.h * e.size - a.m.position.y) < 0.62 * e.S.h * e.size) { damageEnemy(e, a.dir, 1); gone = true; break; }
+      if (!gone) for (const o of W.solids) if (o.active && a.m.position.x > o.min.x && a.m.position.x < o.max.x && a.m.position.y > o.min.y && a.m.position.y < o.max.y && a.m.position.z > o.min.z && a.m.position.z < o.max.z) { gone = true; break; }
+      if (gone) { a.live = false; a.m.visible = false; }
+    }
 
-    // ----- enemies -----
+    // ----- enemies: patrol, notice, stalk, wind up, strike, recover -----
+    let danger = 0, eye = null, eyeD = 7;
     for (const e of W.enemies) {
-      e.t += dt;
-      if (!e.alive) { e.mesh.scale.multiplyScalar(Math.pow(0.02, dt)); e.mesh.position.y -= dt * 0.5; if (e.mesh.scale.x < 0.05) e.mesh.visible = false; continue; }
-      e.hitT -= dt;
-      const seg = V().subVectors(e.b, e.a); const segLen = seg.length() || 1; seg.normalize();
-      let target = null;
-      if ((e.type === 'beetle' || e.type === 'frost') && P.pos.distanceTo(e.pos) < 5.5 && Math.abs(P.pos.y - e.y) < 1.5) target = P.pos;
-      let vx, vz;
-      if (target) { const d = V(target.x - e.pos.x, 0, target.z - e.pos.z).normalize(); vx = d.x * e.speed * 1.5; vz = d.z * e.speed * 1.5; }
-      else {
+      e.t += dt; const far = Math.abs(e.pos.z - P.pos.z) > 38; e.mesh.visible = !far && e.dead < 1; if (far) continue;
+      if (!e.alive) { e.dead = Math.min(1, e.dead + dt / 1.15); e.vel.multiplyScalar(Math.pow(0.02, dt)); e.pos.addScaledVector(e.vel, dt); if (e.bar) e.bar.g.visible = false; e.c.update(dt, { pos: V(e.pos.x, e.base, e.pos.z), yaw: e.yaw, vel: e.vel, wind: 0, hit: 0, hurt: 0, dead: e.dead }); continue; }
+      e.hitT -= dt; e.stT -= dt;
+      const S = e.S, seg = V().subVectors(e.b, e.a), segLen = seg.length() || 1; seg.normalize();
+      const dx = P.pos.x - e.pos.x, dz = P.pos.z - e.pos.z, dist = Math.hypot(dx, dz), dyP = Math.abs(P.pos.y - e.base), toP = Math.atan2(dx, dz), reach = S.reach * (0.55 + 0.45 * e.size);
+      const sees = dist < S.aggro * (e.boss ? 1.4 : 1) && dyP < 1.8 && !finished; if (sees) danger = Math.max(danger, 1 - dist / 14); if (dist < eyeD && dyP < 2) { eyeD = dist; eye = e; }
+      let sp = 0, want = e.yaw, face = null;
+      if (e.st === 'patrol' || e.st === 'rest') {
         const rel = V().subVectors(e.pos, e.a).dot(seg);
-        if (rel >= segLen) e.dir = -1; else if (rel <= 0) e.dir = 1;
-        vx = seg.x * e.speed * e.dir; vz = seg.z * e.speed * e.dir;
-      }
-      if (e.hitT > 0) { vx = e.kb.x; vz = e.kb.z; e.kb.multiplyScalar(Math.pow(0.05, dt)); }
-      const nx = e.pos.x + vx * dt, nz = e.pos.z + vz * dt;
-      // keep near patrol line
-      const pr = V(nx - e.a.x, 0, nz - e.a.z); const along = THREE.MathUtils.clamp(pr.dot(seg), -1, segLen + 1);
-      const perp = V().subVectors(pr, V(seg.x, 0, seg.z).multiplyScalar(along)); if (perp.length() > 1.5) perp.setLength(1.5);
+        if (rel >= segLen && e.dir > 0) { e.dir = -1; e.st = 'rest'; e.stT = 0.5 + Math.random() * 0.9; } else if (rel <= 0 && e.dir < 0) { e.dir = 1; e.st = 'rest'; e.stT = 0.5 + Math.random() * 0.9; }
+        if (e.st === 'rest') { if (e.stT <= 0) e.st = 'patrol'; } else { sp = e.speed * 0.6 * (0.85 + 0.15 * Math.sin(e.t * 1.3)); want = Math.atan2(seg.x * e.dir, seg.z * e.dir); }
+        if (sees) { e.st = 'notice'; e.stT = 0.35; }
+      } else if (e.st === 'notice') { face = toP; if (e.stT <= 0) e.st = 'stalk'; }
+      else if (e.st === 'stalk') {
+        want = toP; face = toP; sp = dist > reach * 0.85 ? e.speed : 0; if (!sees && dist > S.aggro * 1.3) e.st = 'patrol';
+        if (dist < reach && dyP < 1.3 && e.stT <= 0) { e.st = 'wind'; e.stT = e.boss ? 0.62 : 0.5; sfx.hiss(e.kind); }
+      } else if (e.st === 'wind') { face = toP; if (e.stT <= 0) { e.st = 'strike'; e.stT = 0.3; e.did = false; e.aim = toP; } }
+      else if (e.st === 'strike') {
+        const k = 1 - e.stT / 0.3; e.hit = Math.sin(Math.min(1, k * 1.15) * Math.PI); face = e.aim;
+        if (!e.did && k > 0.25) { const off = Math.abs(Math.atan2(Math.sin(toP - e.yaw), Math.cos(toP - e.yaw))); if (dist < reach + 0.35 && dyP < 1.1 && off < 0.9) { e.did = true; hurt(e.pos); } }
+        if (e.stT <= 0) { e.st = 'recover'; e.stT = e.boss ? 0.7 : 0.9; }
+      } else if (e.st === 'recover') { face = toP; if (e.stT <= 0) { e.st = 'stalk'; e.stT = 0.2 + Math.random() * 0.5; } }
+      if (e.st !== 'strike') e.hit = Math.max(0, e.hit - dt * 6);
+      // steering: bodies turn at a limited rate and speed up and slow down smoothly
+      const head = S.side && sp > 0 ? (face ?? want + Math.PI / 2 * e.dir) : face ?? want, d = Math.atan2(Math.sin(head - e.yaw), Math.cos(head - e.yaw)), tr = (e.st === 'strike' ? 2 : 5.5) * dt; e.yaw += Math.max(-tr, Math.min(tr, d * Math.min(1, dt * 9)));
+      if (e.hitT > 0.0) { e.vel.x = e.kb.x; e.vel.z = e.kb.z; e.kb.multiplyScalar(Math.pow(0.02, dt)); }
+      else { const al = S.side || S.dy ? 1 : Math.max(0, Math.cos(Math.atan2(Math.sin(want - e.yaw), Math.cos(want - e.yaw)))), mv = S.side || S.dy ? want : e.yaw, ac = Math.min(1, dt * 6); e.vel.x += (Math.sin(mv) * sp * al - e.vel.x) * ac; e.vel.z += (Math.cos(mv) * sp * al - e.vel.z) * ac; }
+      const ox = e.pos.x, oz = e.pos.z, pr = V(ox + e.vel.x * dt - e.a.x, 0, oz + e.vel.z * dt - e.a.z), along = THREE.MathUtils.clamp(pr.dot(seg), -1, segLen + 1), perp = V().subVectors(pr, V(seg.x, 0, seg.z).multiplyScalar(along)); if (perp.length() > 1.5) perp.setLength(1.5); // stay on the ledge
       e.pos.set(e.a.x + seg.x * along + perp.x, e.base, e.a.z + seg.z * along + perp.z);
-      if (Math.abs(vx) + Math.abs(vz) > 0.05 && e.hitT <= 0) e.mesh.rotation.y = lerpAngle(e.mesh.rotation.y, Math.atan2(vx, vz), Math.min(1, dt * 8));
-      e.y = e.base + (e.type === 'slime' ? Math.abs(Math.sin(e.t * 3)) * 0.8 : 0);
-      e.mesh.position.set(e.pos.x, e.y, e.pos.z);
-      const parts = e.mesh.userData.parts;
-      if (parts.segs) parts.segs.forEach((s, i) => (s.position.x = Math.sin(e.t * 6 - i * 0.8) * 0.12 * i));
-      if (parts.tongue) parts.tongue.visible = Math.sin(e.t * 4) > 0.3;
-      if (parts.body && e.type === 'slime') parts.body.scale.set(1 + Math.sin(e.t * 6) * 0.06, 0.75 - Math.sin(e.t * 6) * 0.06, 1);
-      e.mesh.scale.setScalar(e.hitT > 0 ? 1.18 : 1);
-      // contact with player
-      const dx = P.pos.x - e.pos.x, dz = P.pos.z - e.pos.z, dist = Math.hypot(dx, dz);
-      if (dist < 0.85 && P.pos.y < e.y + 1 && P.pos.y + HH > e.y) {
-        if (P.vel.y < -1 && P.pos.y > e.y + 0.3) { killEnemy(e); P.vel.y = 9; P.noCut = 0.4; sfx.jump(); }
-        else hurt(e.pos);
+      e.real = e.real || V(); if (dt > 0) e.real.set((e.pos.x - ox) / dt, 0, (e.pos.z - oz) / dt);
+      e.y = e.base + (S.dy || 0) * e.size;
+      e.c.update(dt, { pos: e.pos, yaw: e.yaw, vel: e.real, wind: e.st === 'wind' ? 1 : 0, atk: e.st === 'wind' ? Math.max(0.01, 0.5 - 0.5 * e.stT / (e.boss ? 0.62 : 0.5)) : e.st === 'strike' ? 1 - 0.5 * Math.max(0, e.stT) / 0.3 : 0, hit: e.hit, hurt: Math.max(0, e.hitT / 0.35), dead: 0 });
+      if (e.bar) { e.bar.g.position.set(e.pos.x, e.y + (S.h + 0.28) * e.size, e.pos.z); e.bar.f.scale.x += (Math.max(0.001, 0.86 * e.hp / e.maxHp) * e.bar.w - e.bar.f.scale.x) * Math.min(1, dt * 12); }
+      // stomping, and bumping into the body
+      const rad = S.r * e.size + 0.14, top = e.y + S.h * e.size;
+      if (dist < rad + 0.12 && P.pos.y < top + 0.3 && P.pos.y + HH > e.y) {
+        if (P.vel.y < -1 && P.pos.y > e.y + 0.6 * S.h * e.size) { damageEnemy(e, V(0, 0, 0), 2); P.vel.y = 9; P.noCut = 0.4; sfx.jump(); }
+        else if (dist < rad * 0.8) hurt(e.pos);
       }
     }
+    setBattle(danger > 0 ? 0.45 + danger * 0.55 : 0);
+    if (hero.lookAt) hero.lookAt(eye && eye.alive ? Math.atan2(Math.sin(Math.atan2(eye.pos.x - P.pos.x, eye.pos.z - P.pos.z) - P.facing), Math.cos(Math.atan2(eye.pos.x - P.pos.x, eye.pos.z - P.pos.z) - P.facing)) : 0);
 
     // ----- hazards -----
     const mid = V(P.pos.x, P.pos.y + 0.8, P.pos.z);
@@ -376,7 +411,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
     for (const ht of W.hints) if (!ht.shown && P.pos.z < ht.z) { ht.shown = true; say(ht.text, 4.5); }
     // lever prompt
     let near = null; for (const l of W.levers) if (!l.on && l.pos.distanceTo(P.pos) < 2.4) near = l;
-    if (near && promptT <= 0) { prompt.textContent = 'Swing your staff to pull the lever!'; prompt.style.display = ''; }
+    if (near && promptT <= 0) { prompt.textContent = 'Attack to pull the lever!'; prompt.style.display = ''; }
     else if (promptT <= 0) prompt.style.display = 'none';
     promptT -= dt;
 
@@ -384,20 +419,45 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
     if (W.chest && !W.chest.opened && W.chest.pos.distanceTo(P.pos) < 1.9) win();
   }
 
-  function damageEnemy(e, f) {
-    sfx.hit(); fx.hit(V(e.pos.x, e.y + 0.6, e.pos.z)); hitStop = 0.05; shake = Math.max(shake, 0.2); e.hp--; e.hitT = 0.35; e.kb = V(f.x * 6, 0, f.z * 6);
+  function damageEnemy(e, f, dmg = 1) {
+    if (!e.alive) return;
+    const at = V(e.pos.x, e.y + 0.6 * e.S.h * e.size, e.pos.z), heavy = dmg > 1;
+    sfx.hit(heavy); fx.hit(at); fx.burst(5, at, { color: [0xe8dcc0, 0xa89878], speed: 3, up: 2.5, g: 10, life: 0.5, size: 0.16 }); hitStop = heavy ? 0.075 : 0.045; shake = Math.max(shake, heavy ? 0.32 : 0.18);
+    e.hp -= dmg; e.hitT = 0.35; const kb = (heavy ? 8 : 5.5) / e.size; e.kb = V(f.x * kb, 0, f.z * kb);
+    if (!e.boss && (e.st === 'wind' || e.st === 'strike')) { e.st = 'recover'; e.stT = 0.5; } else if (e.st === 'patrol' || e.st === 'rest' || e.st === 'notice') e.st = 'stalk';
+    if (!e.bar && e.maxHp > 1) e.bar = healthBar(e.boss ? 1.9 : 0.85);
     if (e.hp <= 0) killEnemy(e);
+  }
+  function healthBar(w) {
+    const g = new THREE.Group(), mk = (c, sx, sy, o) => { const p = new THREE.Sprite(new THREE.SpriteMaterial({ color: c, depthTest: false, transparent: true, opacity: o, fog: false, toneMapped: false })); p.scale.set(sx, sy, 1); p.renderOrder = 8; g.add(p); return p; };
+    mk(0x0a1428, w, 0.13, 0.8); const f = mk(0xff4a30, w * 0.86, 0.07, 1); f.renderOrder = 9; f.center.set(0.5, 0.5); scene.add(g); return { g, f, w };
   }
   function killEnemy(e) {
     if (!e.alive) return;
-    e.alive = false; fx.poof(V(e.pos.x, e.y + 0.5, e.pos.z)); fx.coin(V(e.pos.x, e.y + 0.8, e.pos.z)); sfx.enemyDie(); stats.enemies++; stats.coins += 3; drawHud();
+    e.alive = false; e.dead = 0; e.vel.copy(e.kb || V()).multiplyScalar(0.8); fx.land(V(e.pos.x, e.base + 0.05, e.pos.z), 1.1, dustCol); fx.coin(V(e.pos.x, e.y + 0.8, e.pos.z)); sfx.enemyDie(); stats.enemies++; stats.coins += e.boss ? 40 : 3;
+    if (e.boss) { stats.gems += 3; banner('GUARDIAN DEFEATED!'); sfx.relic(); shake = 0.6; fx.confetti(V(e.pos.x, e.y + 1, e.pos.z)); }
+    drawHud();
+  }
+
+  // ---------- weapons ----------
+  const arrows = Array.from({ length: 6 }, () => { const m = arrowMesh(); m.scale.setScalar(1.25); m.visible = false; scene.add(m); return { m, live: false, dir: V(), t: 0 }; });
+  function nearestEnemy(range, cone) {
+    let best = null, bs = 1e9; const f = V(Math.sin(P.facing), 0, Math.cos(P.facing));
+    for (const e of W.enemies) { if (!e.alive || Math.abs(e.y - P.pos.y) > 2.2) continue; const r = V(e.pos.x - P.pos.x, 0, e.pos.z - P.pos.z), d = r.length(); if (d > range) continue; const c = r.normalize().dot(f); if (c < cone && d > 1.4) continue; const sc = d * (1.6 - c * 0.6); if (sc < bs) { bs = sc; best = e; } }
+    return best;
+  }
+  function shoot(f) {
+    const a = arrows.find((x) => !x.live) || arrows[0]; a.live = true; a.t = 0; a.target = P.target; a.dir.copy(f); a.m.visible = true; a.m.position.set(P.pos.x + f.x * 0.5, P.pos.y + 1.36, P.pos.z + f.z * 0.5); sfx.arrow();
+  }
+  function swapWeapon() {
+    const own = [...state.weapons].sort((a, b) => a - b); state.weapon = own[(own.indexOf(state.weapon) + 1) % own.length]; save(); if (hero.setWeapon) hero.setWeapon(state.weapon); input.setWeapon(WEAPONS[state.weapon].icon); sfx.equip(); P.pendingHit = -1; P.cd = 0.15; say(WEAPONS[state.weapon].name, 1.2);
   }
 
   function lerpAngle(a, b, t) { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; }
 
   // ---------- end states ----------
   function win() {
-    finished = true; if (hero.once) hero.once('win'); W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!'); [0, 350, 800].forEach((ms) => setTimeout(() => fx.confetti(V(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z)), ms));
+    finished = true; setBattle(0); if (hero.once) hero.once('win'); W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!'); [0, 350, 800].forEach((ms) => setTimeout(() => fx.confetti(V(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z)), ms));
     const stars = 1 + (stats.relics >= 3 ? 1 : 0) + (stats.hits === 0 ? 1 : 0);
     const coinsWon = stats.coins + stars * (exp ? 100 + endless * 10 : 100);
     let prevStars = 1;

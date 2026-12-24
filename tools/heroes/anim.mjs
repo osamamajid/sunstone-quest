@@ -1,7 +1,7 @@
 import {NodeIO,Document} from '@gltf-transform/core'; import {ALL_EXTENSIONS} from '@gltf-transform/extensions'; import {MeshoptDecoder} from 'meshoptimizer'; import fs from 'fs';
 await MeshoptDecoder.ready; const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
 const D='../mesh2motion-app/static/assets/human/animations/';
-const pick={idle:'polearm-idle',run:'polearm-run',jumpStart:'jump-start',jumpAir:'jump-air',runJump:'jump-running',fall:'freefall',climb:'climb-ladder',swing:'two-handed-horizontal-swing',staff:'staff-combo',hit:'hit-chest',win:'victory-fist-pump',stand:'idle-a',torch:'idle-torch',cheer:'cheer-two-arms',land:'jump-land',greet:'greeting'};
+const pick={idle:'polearm-idle',run:'polearm-run',jumpAir:'jump-air',runJump:'jump-running',climb:'climb-ladder',swing:'two-handed-horizontal-swing',hit:'hit-chest',win:'victory-fist-pump',stand:'idle-a',torch:'idle-torch',greet:'greeting',land:'jump-land',swordA:'sword-regular-a',swordB:'sword-regular-b',swordC:'sword-regular-c',combo1:'one-hand-slash-combo',slam:'two-handed-overhead-slam',thrust:'spear-thrust',spin:'staff-spin',bowPull:'bow-pull',bowRel:'bow-release',dual:'dual-wield-combo',cross:'dual-wield-cross-slash',chop:'chop-tree',swordIdle:'idle-sword',oneIdle:'one-hand-weapon-idle',sprint:'sprint',walk:'walk',fightIdle:'fighting-idle'};
 // compact clip file: 30 fps, quaternions as int16, pelvis offset as float
 const out={fps:30,bones:null,clips:{}}; const chunks=[]; let off=0;
 for(const [n,f] of Object.entries(pick)){ const doc=await io.read(D+f+'.glb'),a=doc.getRoot().listAnimations()[0]; const ch=a.listChannels(); const rot={},pos={}; let T=0;

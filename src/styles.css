@@ -261,3 +261,7 @@ body { font-family: var(--font); color: var(--text); user-select: none; -webkit-
 .stage-cell b { font-weight: normal; text-shadow: 0 2px 0 rgba(0,0,0,.5); } .stage-cell span { display: flex; } .stage-cell span svg { width: 14px; height: 14px; } .stage-cell > svg { width: 24px; height: 24px; } .stage-cell svg.off { opacity: .28; filter: grayscale(1); }
 .stage-cell.final { background: linear-gradient(180deg, #c8702a, #6d2c16); border-color: #f0c25a; } .stage-cell.locked { filter: grayscale(.8) brightness(.62); } .stage-cell.sel { outline: 3px solid #ffd23f; outline-offset: 1px; }
 .stage-name { font-size: 18px; color: #ffd84a; } .stage-info { font: 600 13px system-ui, sans-serif; color: #cfe0ff; margin: 4px 0 12px; }
+
+.act-btn.swap { right: 122px; bottom: calc(98px + var(--safe-bottom)); width: 48px; height: 48px; border-width: 2px; background: radial-gradient(circle at 35% 30%, #6fa0e8, #1f4486); box-shadow: 0 4px 0 #0c2148, 0 6px 10px rgba(0,0,0,.4); }
+.act-btn.swap svg { width: 25px; height: 25px; } .act-btn.swap::after { content: '⟳'; position: absolute; right: -5px; top: -7px; width: 19px; height: 19px; border-radius: 50%; background: #ffd23f; color: #4a2600; font: 700 13px/19px system-ui, sans-serif; text-shadow: none; }
+.weapon-item { width: 100%; border: 2px solid transparent; cursor: pointer; text-align: left; color: #fff; font-family: inherit; } .weapon-item.on { border-color: #ffd23f; }

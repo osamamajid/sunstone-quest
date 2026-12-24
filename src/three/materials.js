@@ -180,6 +180,7 @@ export const M = {
     const t = tex(name).clone(); t.needsUpdate = true; t.repeat.set(repeat, repeat);
     return new THREE.MeshStandardMaterial({ map: t, color, roughness: 0.9, ...extra });
   }),
+  steel: () => mat('steel', () => new THREE.MeshMatcapMaterial({ matcap: matcap([[0, '#ffffff'], [0.3, '#c4d0dc'], [0.52, '#7d8b9a'], [0.66, '#48525e'], [1, '#b4c2d0']], 'rgba(255,255,255,1)') })),
   gold: () => mat('gold', () => new THREE.MeshMatcapMaterial({ matcap: matcap([[0, '#fff3a8'], [0.35, '#ffcb30'], [0.6, '#f09a10'], [0.75, '#b86008'], [1, '#ffb53a']], 'rgba(255,255,240,1)') })),
   gem: () => mat('gem', () => new THREE.MeshMatcapMaterial({ flatShading: true, matcap: matcap([[0, '#f3d2ff'], [0.35, '#c264ff'], [0.65, '#7a22e0'], [1, '#e29aff']], 'rgba(255,255,255,1)') })),
   skin: () => mat('skin', () => new THREE.MeshStandardMaterial({ color: 0xe8a77a, roughness: 0.55 })),

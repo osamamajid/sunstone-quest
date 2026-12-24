@@ -45,7 +45,7 @@ function fresh() {
     name: 'Explorer', xp: 0, level: 1, coins: 500, gems: 20,
     energy: ENERGY_MAX, energyTs: Date.now(),
     stars: zeros(), best: zeros(), freeWorlds: 0,
-    outfits: [0], outfit: 0, avatar: 0,
+    outfits: [0], outfit: 0, avatar: 0, weapons: [0, 1, 2], weapon: 0,
     endless: { level: 1, best: 0, cleared: 0, salt: Math.floor(Math.random() * 1e9), seeds: {}, sigs: [] },
     lastSpinDay: '', lastChestTs: 0, mailClaimed: false,
     quests: { day: today(), coins: 0, enemies: 0, wins: 0, claimed: [] },

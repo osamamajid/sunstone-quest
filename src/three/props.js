@@ -329,37 +329,6 @@ export function logTrap(len = 2.4) {
   return g;
 }
 
-export function enemy(type) {
-  const g = new THREE.Group(); const parts = {};
-  if (type === 'snake') {
-    const m = M.std(0x4fae2a), belly = M.std(0xf2d24a);
-    parts.segs = [];
-    for (let i = 0; i < 7; i++) { const s = mesh(geo('sseg', () => new THREE.SphereGeometry(0.22, 10, 8)), i % 2 ? m : M.std(0x3f8a22)); s.position.set(0, 0.2, -i * 0.28); s.scale.setScalar(1 - i * 0.09); g.add(s); parts.segs.push(s); }
-    const head = mesh(new THREE.SphereGeometry(0.27, 12, 10), m); head.scale.set(1, 0.8, 1.25); head.position.set(0, 0.35, 0.25); g.add(head);
-    const jaw = mesh(new THREE.SphereGeometry(0.2, 10, 8), belly); jaw.scale.set(1, 0.5, 1.2); jaw.position.set(0, 0.24, 0.3); g.add(jaw);
-    for (const s of [-1, 1]) { const e = mesh(new THREE.SphereGeometry(0.08, 8, 6), M.std(0xffffff)); e.position.set(0.13 * s, 0.48, 0.38); g.add(e); const p = mesh(new THREE.SphereGeometry(0.04, 6, 6), M.std(0x111111)); p.position.set(0.14 * s, 0.49, 0.44); g.add(p); }
-    const tongue = mesh(new THREE.BoxGeometry(0.04, 0.02, 0.25), M.std(0xe8392f)); tongue.position.set(0, 0.28, 0.6); g.add(tongue); parts.tongue = tongue;
-  } else if (type === 'slime') {
-    const b = mesh(new THREE.SphereGeometry(0.5, 16, 12), M.std(0xff6a1a, { emissive: 0xc43000, emissiveIntensity: 0.6, roughness: 0.3 })); b.scale.y = 0.75; b.position.y = 0.38; g.add(b); parts.body = b;
-    for (const s of [-1, 1]) { const e = mesh(new THREE.SphereGeometry(0.1, 8, 6), M.std(0xffffff)); e.position.set(0.17 * s, 0.55, 0.38); g.add(e); const p = mesh(new THREE.SphereGeometry(0.05, 6, 6), M.std(0x111111)); p.position.set(0.17 * s, 0.55, 0.47); g.add(p); }
-  } else { // beetle / crab / frost beetle
-    const col = type === 'crab' ? 0xe0442a : type === 'frost' ? 0x8fd0ff : 0x2a4fa0;
-    const shell = mesh(new THREE.SphereGeometry(0.5, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.std(col, { metalness: 0.3, roughness: 0.35 })); shell.scale.set(1, 0.7, 1.2); shell.position.y = 0.25; g.add(shell); parts.body = shell;
-    const under = mesh(new THREE.CylinderGeometry(0.5, 0.45, 0.12, 16), M.std(0x1a1a22)); under.scale.z = 1.2; under.position.y = 0.24; g.add(under);
-    const head = mesh(new THREE.SphereGeometry(0.22, 10, 8), M.std(0x1a1a22)); head.position.set(0, 0.3, 0.55); g.add(head);
-    for (const s of [-1, 1]) {
-      const e = mesh(new THREE.SphereGeometry(0.07, 8, 6), M.std(0xffe14a, { emissive: 0xaa8800, emissiveIntensity: .6 })); e.position.set(0.1 * s, 0.4, 0.72); g.add(e);
-      for (let i = 0; i < 3; i++) { const l = mesh(geo('bleg', () => new THREE.CylinderGeometry(0.03, 0.03, 0.45, 4)), M.std(0x1a1a22)); l.position.set(0.5 * s, 0.13, -0.3 + i * 0.3); l.rotation.z = 0.9 * s; g.add(l); }
-      if (type === 'crab') { const c = mesh(new THREE.SphereGeometry(0.17, 8, 6), M.std(col)); c.scale.set(1, 0.7, 1.4); c.position.set(0.45 * s, 0.35, 0.65); g.add(c); }
-      else { const h = mesh(new THREE.ConeGeometry(0.06, 0.3, 5), M.std(0x1a1a22)); h.position.set(0.08 * s, 0.5, 0.75); h.rotation.x = 0.8; g.add(h); }
-    }
-  }
-  const sh = new THREE.Mesh(geo('eshadow', () => new THREE.PlaneGeometry(1.2, 1.2)), mat('shadowM', () => new THREE.MeshBasicMaterial({ map: tex('shadow'), transparent: true, depthWrite: false })));
-  sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh);
-  g.userData.parts = parts;
-  return g;
-}
-
 export function cloudSprite(s = 6) {
   const sp = new THREE.Sprite(mat('cloudS', () => new THREE.SpriteMaterial({ map: tex('cloud'), transparent: true, depthWrite: false, fog: false })));
   sp.scale.set(s, s / 2, 1); return sp;
