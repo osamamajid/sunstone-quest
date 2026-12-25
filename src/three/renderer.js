@@ -20,10 +20,15 @@ let elapsed = 0;
 
 export function size() { return { w: app.clientWidth, h: app.clientHeight }; }
 
+const uiRoot = document.getElementById('ui');
+export const uiScale = () => app.clientHeight / 400;
+
 function resize() {
   const { w, h } = size();
   renderer.setSize(w, h, false);
-  if (view && view.camera) { view.camera.aspect = w / h; view.camera.updateProjectionMatrix(); }
+  // the interface is laid out for a 400px high landscape screen and scaled to fit any size
+  const s = uiScale(); Object.assign(uiRoot.style, { width: `${w / s}px`, height: `${h / s}px`, transform: `scale(${s})` });
+  if (view && view.camera) { const c = view.camera; c.aspect = w / h; if (view.shift) c.setViewOffset(w, h, view.shift * w, 0, w, h); c.updateProjectionMatrix(); }
   if (view && view.onResize) view.onResize(w, h);
 }
 window.addEventListener('resize', resize);

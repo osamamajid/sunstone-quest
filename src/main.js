@@ -6,7 +6,7 @@ import { mountGame } from './game/game.js';
 import { closeModal } from './ui/components.js';
 import { state, tickEnergy } from './state.js';
 import { loadHeroes } from './three/hero.js';
-import { setAudioSettings, stopMusic, playMusic, resumeMusic } from './audio.js';
+import { setAudioSettings, setMusic, pauseMusic } from './audio.js';
 
 const ui = document.getElementById('ui');
 const fade = document.getElementById('fade');
@@ -24,10 +24,10 @@ export function go(name, params = {}) {
     closeModal();
     if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } }
     ui.innerHTML = '';
-    if (current === 'game' && name !== 'game') playMusic('jungle', 220);
+    setMusic(name !== 'game');
     current = name;
     try { cleanup = SCREENS[name](ui, go, params) || null; }
-    catch (e) { console.error(e); ui.innerHTML = `<div class="panel" style="margin:40% 10%;padding:16px">Something went wrong: ${e.message}</div>`; }
+    catch (e) { console.error(e); ui.innerHTML = `<div class="panel" style="margin:20% 25%;padding:16px">Something went wrong: ${e.message}</div>`; }
     setTimeout(() => { fade.classList.remove('on'); busy = false; }, 60);
   }, 220);
 }
@@ -42,7 +42,7 @@ window.addEventListener('popstate', () => {
 });
 pushGuard();
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); else resumeMusic(); });
+document.addEventListener('visibilitychange', () => { pauseMusic(document.hidden); });
 window.__go = go; // used by automated tests
 let qs; try { qs = new URLSearchParams(location.search); } catch (e) { qs = new URLSearchParams(''); }
 const start = () => go(qs.get('screen') || 'menu', { stage: Number(qs.get('stage') || 0), endless: Number(qs.get('endless') || 0) });

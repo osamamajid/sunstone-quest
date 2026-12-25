@@ -10,7 +10,7 @@ import { createWorld } from './world.js';
 import { expedition, campaign } from './procgen.js';
 import { createInput } from './input.js';
 import { state, save, ISLANDS, PER_WORLD, STAGES, addXp, questsToday, tickEnergy, ENERGY_COST } from '../state.js';
-import { sfx, playMusic, setBattle } from '../audio.js';
+import { sfx } from '../audio.js';
 import { WEAPONS, arrowMesh } from '../three/weapons.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -26,7 +26,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
   scene.background = skyTexture(...th.sky);
   scene.fog = new THREE.Fog(th.fog, 28, 95);
   const { w, h: hh } = size();
-  const camera = new THREE.PerspectiveCamera(60, w / hh, 0.1, 220);
+  const camera = new THREE.PerspectiveCamera(47, w / hh, 0.1, 220);
 
   scene.add(new THREE.HemisphereLight(th.amb, th.groundCol, 1.15));
   const sun = new THREE.DirectionalLight(th.sun, 3.0 * (th.sunScale || 1)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
@@ -80,7 +80,6 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
   function say(text, secs = 3) { prompt.textContent = text; prompt.style.display = ''; promptT = secs; }
   function banner(text) { const b = h('div', { class: 'banner' }, text); hud.append(b); setTimeout(() => b.remove(), 1500); }
   say(exp ? `${exp.subtitle}: ${exp.name}` : `STAGE ${stage + 1} • ${isl.name}`, 2.6);
-  playMusic(th.music, th.root, 'war');
   input.setWeapon((WEAPONS[state.weapon] || WEAPONS[0]).icon);
 
   // ---------- collision helpers ----------
@@ -285,14 +284,14 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
     }
 
     // ----- enemies: patrol, notice, stalk, wind up, strike, recover -----
-    let danger = 0, eye = null, eyeD = 7;
+    let eye = null, eyeD = 7;
     for (const e of W.enemies) {
       e.t += dt; const far = Math.abs(e.pos.z - P.pos.z) > 38; e.mesh.visible = !far && e.dead < 1; if (far) continue;
       if (!e.alive) { e.dead = Math.min(1, e.dead + dt / 1.15); e.vel.multiplyScalar(Math.pow(0.02, dt)); e.pos.addScaledVector(e.vel, dt); if (e.bar) e.bar.g.visible = false; e.c.update(dt, { pos: V(e.pos.x, e.base, e.pos.z), yaw: e.yaw, vel: e.vel, wind: 0, hit: 0, hurt: 0, dead: e.dead }); continue; }
       e.hitT -= dt; e.stT -= dt;
       const S = e.S, seg = V().subVectors(e.b, e.a), segLen = seg.length() || 1; seg.normalize();
       const dx = P.pos.x - e.pos.x, dz = P.pos.z - e.pos.z, dist = Math.hypot(dx, dz), dyP = Math.abs(P.pos.y - e.base), toP = Math.atan2(dx, dz), reach = S.reach * (0.55 + 0.45 * e.size);
-      const sees = dist < S.aggro * (e.boss ? 1.4 : 1) && dyP < 1.8 && !finished; if (sees) danger = Math.max(danger, 1 - dist / 14); if (dist < eyeD && dyP < 2) { eyeD = dist; eye = e; }
+      const sees = dist < S.aggro * (e.boss ? 1.4 : 1) && dyP < 1.8 && !finished; if (dist < eyeD && dyP < 2) { eyeD = dist; eye = e; }
       let sp = 0, want = e.yaw, face = null;
       if (e.st === 'patrol' || e.st === 'rest') {
         const rel = V().subVectors(e.pos, e.a).dot(seg);
@@ -327,7 +326,6 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
         else if (dist < rad * 0.8) hurt(e.pos);
       }
     }
-    setBattle(danger > 0 ? 0.45 + danger * 0.55 : 0);
     if (hero.lookAt) hero.lookAt(eye && eye.alive ? Math.atan2(Math.sin(Math.atan2(eye.pos.x - P.pos.x, eye.pos.z - P.pos.z) - P.facing), Math.cos(Math.atan2(eye.pos.x - P.pos.x, eye.pos.z - P.pos.z) - P.facing)) : 0);
 
     // ----- hazards -----
@@ -457,7 +455,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
 
   // ---------- end states ----------
   function win() {
-    finished = true; setBattle(0); if (hero.once) hero.once('win'); W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!'); [0, 350, 800].forEach((ms) => setTimeout(() => fx.confetti(V(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z)), ms));
+    finished = true; if (hero.once) hero.once('win'); W.chest.opened = true; finishT = 0; sfx.win(); banner('TREASURE FOUND!'); [0, 350, 800].forEach((ms) => setTimeout(() => fx.confetti(V(W.chest.pos.x, W.chest.pos.y + 1, W.chest.pos.z)), ms));
     const stars = 1 + (stats.relics >= 3 ? 1 : 0) + (stats.hits === 0 ? 1 : 0);
     const coinsWon = stats.coins + stars * (exp ? 100 + endless * 10 : 100);
     let prevStars = 1;
@@ -481,7 +479,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
     input.dispose();
     const starRow = h('div', { class: 'result-stars' }, [0, 1, 2].map((k) => { const s = icon('star'); if (k >= stars) s.classList.add('off'); return s; }));
     const line = (ic, txt, ok) => h('div', { class: 'list-item' }, icon(ic), h('div', { class: 'grow' }, txt), ok == null ? null : h('span', {}, ok ? '✔' : '✖'));
-    modal('STAGE CLEAR', h('div', {},
+    modal('STAGE CLEAR', h('div', { class: 'result' },
       starRow,
       line('star', 'Reached the treasure', true),
       line('relic', `Sunstone relics ${stats.relics}/3`, stats.relics >= 3),
@@ -491,7 +489,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
       ups ? h('div', { style: { textAlign: 'center', color: '#ffd23f', marginBottom: '8px' } }, `LEVEL UP! You are level ${state.level}`) : null,
       unlockedNext ? h('div', { style: { textAlign: 'center', color: '#8ef05a', marginBottom: '8px' } }, `NEW WORLD: ${ISLANDS[(stage + 1) / PER_WORLD].name}!`) : null,
       exp && endless % 5 === 0 ? h('div', { style: { textAlign: 'center', color: '#c47dff', marginBottom: '8px' } }, 'Milestone bonus: +10 gems') : null,
-      h('div', { style: { display: 'grid', gap: '10px' } },
+      h('div', { class: 'result-btns' },
         exp ? goldButton(`NEXT EXPEDITION ${endless + 1}`, () => replay(endless + 1), { cls: 'wide' }) : stage < STAGES - 1 ? goldButton(`NEXT STAGE ${stage + 2}`, () => replay(stage + 1), { cls: 'wide' }) : goldButton('YOU FINISHED ALL 100!', () => { closeModal(); go('map'); }, { cls: 'wide' }),
         exp ? greenButton('WORLD MAP', () => { closeModal(); go('map'); }) : h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' } }, greenButton('PLAY AGAIN', () => replay()), greenButton('MAP', () => { closeModal(); go('map'); })))), { closable: false });
     document.querySelectorAll('.modal .list-item svg, .modal .row svg').forEach((s) => { s.style.width = '28px'; s.style.height = '28px'; });
@@ -529,7 +527,7 @@ export function mountGame(ui, go, { stage = 0, endless = 0 } = {}) {
 
   // ---------- camera ----------
   function updateCamera(dt, snap = false) {
-    const D = P.climb ? 6 : 6.7, pitch = 0.37;
+    const D = P.climb ? 5.6 : 5.8, pitch = 0.33; // framed for a wide screen
     const target = V(P.pos.x, P.pos.y + 1.4, P.pos.z);
     const yaw = yawOff;
     const want = V(target.x + Math.sin(yaw) * D * Math.cos(pitch), target.y + D * Math.sin(pitch) + 0.6, target.z + Math.cos(yaw) * D * Math.cos(pitch));

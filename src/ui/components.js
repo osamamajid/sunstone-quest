@@ -63,7 +63,7 @@ export function modal(title, body, { onClose, closable = true } = {}) {
   const box = h('div', { class: 'panel modal' },
     h('h2', {}, h('span', { class: 'plaque' }, title)),
     closable ? h('button', { class: 'close', onClick: tap(() => { closeModal(); onClose && onClose(); }) }, '✕') : null,
-    body);
+    h('div', { class: 'modal-body' }, body));
   modalRoot = h('div', { class: 'modal-back' }, box);
   document.getElementById('ui').append(modalRoot);
   return modalRoot;

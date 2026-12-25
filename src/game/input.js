@@ -1,5 +1,6 @@
 import { h } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
+import { uiScale } from '../three/renderer.js';
 
 // Keyboard + on-screen joystick/buttons + drag-to-look. Read `state` each frame, then call endFrame().
 export function createInput(root, canvas) {
@@ -25,7 +26,7 @@ export function createInput(root, canvas) {
     const r = joy.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     let dx = e.clientX - cx, dy = e.clientY - cy; const max = r.width / 2 - 10; const len = Math.hypot(dx, dy);
     if (len > max) { dx *= max / len; dy *= max / len; }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`; jx = dx / max; jy = -dy / max;
+    const s = uiScale(); knob.style.transform = `translate(${dx / s}px, ${dy / s}px)`; jx = dx / max; jy = -dy / max;
   };
   joy.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); setKnob(e); });
   joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) setKnob(e); });

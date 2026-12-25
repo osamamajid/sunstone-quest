@@ -7,7 +7,7 @@ import { createHero } from '../three/hero.js';
 import { palm, temple, waterfall, torch, jaguarCub, chest, bush, fern, rock, cloudSprite, pillar, water } from '../three/props.js';
 import { growGrass, tickWind, skyline, createParticles, ambient } from '../three/fx.js';
 import { state } from '../state.js';
-import { sfx, playMusic } from '../audio.js';
+import { sfx } from '../audio.js';
 
 const TIPS = [
   'Tip: Attack near a lever to pull it.',
@@ -25,7 +25,7 @@ export function mountMenu(ui, go) {
   scene.fog = new THREE.Fog(0xcfe9e0, 30, 80);
   const { w, h: hh } = size();
   const camera = new THREE.PerspectiveCamera(52, w / hh, 0.1, 200);
-  camera.position.set(0, 2.5, 9.8); camera.lookAt(0, 2.5, -6);
+  camera.position.set(0, 2.2, 7.4); camera.lookAt(0, 2.5, -6);
 
   scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a3a, 1.1));
   const sun = new THREE.DirectionalLight(0xfff0cc, 2.4); sun.position.set(-8, 14, 6); sun.castShadow = true;
@@ -63,7 +63,7 @@ export function mountMenu(ui, go) {
   for (let i = 0; i < 7; i++) { const c = cloudSprite(8 + Math.random() * 6); c.position.set(-25 + i * 8, 14 + Math.random() * 6, -40); scene.add(c); clouds.push(c); }
 
   setView({
-    scene, camera,
+    scene, camera, shift: 0.2,
     update(dt, el) {
       hero.update(dt, 'idle');
       if (!hero.real) { hero.arms[0].rotation.x = -2.7; hero.arms[0].rotation.z = 0.25; }
@@ -80,7 +80,7 @@ export function mountMenu(ui, go) {
 
   // ----- UI -----
   const loading = bar(0, '0%');
-  const start = goldButton('START ADVENTURE', () => { sfx.unlock(); playMusic('jungle', 220); go('lobby'); }, { cls: 'wide', arrows: true });
+  const start = goldButton('START ADVENTURE', () => { sfx.unlock(); go('lobby'); }, { cls: 'wide', arrows: true });
   start.style.visibility = 'hidden';
   const tip = h('div', { class: 'tip' }, TIPS[Math.floor(Math.random() * TIPS.length)]);
   const logo = h('div', { class: 'logo-wrap' },
@@ -91,8 +91,8 @@ export function mountMenu(ui, go) {
       h('span', { class: 'leaf', style: { left: '-10px', bottom: '-6px', transform: 'rotate(20deg)' } }),
       h('span', { class: 't1' }, 'SUNSTONE'), h('span', { class: 't2' }, 'WARRIORS'),
       h('div', { class: 'ribbon' }, 'TEMPLE GUARDIANS')));
-  ui.append(h('div', { class: 'screen' }, logo,
-    h('div', { class: 'menu-bottom' }, start, h('div', { class: 'sub stroke' }, 'EXPLORE • DISCOVER • COLLECT'), loading.el, tip)));
+  ui.append(h('div', { class: 'screen' }, h('div', { class: 'menu-side' }, logo,
+    h('div', { class: 'menu-bottom' }, start, h('div', { class: 'sub stroke' }, 'EXPLORE • DISCOVER • COLLECT'), loading.el, tip))));
 
   // Warm up shaders while the bar fills, then reveal the button.
   let p = 0;

@@ -17,7 +17,7 @@ export function mountLobby(ui, go) {
   scene.fog = new THREE.Fog(0xb8e0d0, 18, 60);
   const { w, h: hh } = size();
   const camera = new THREE.PerspectiveCamera(40, w / hh, 0.1, 200);
-  camera.position.set(0, 1.95, 6.3); camera.lookAt(0, 1.18, 0);
+  camera.position.set(0, 1.75, 5.2); camera.lookAt(0, 1.16, 0);
 
   scene.add(new THREE.HemisphereLight(0xe6f4ff, 0x56703a, 1.25));
   const sun = new THREE.DirectionalLight(0xfff2d6, 2.6); sun.position.set(4, 9, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
@@ -119,13 +119,13 @@ export function mountLobby(ui, go) {
     h('div', { class: 'topbar' },
       h('div', {}, h('div', { class: 'profile' }, avatar, h('div', {}, nameEl, lvl)), h('div', { class: 'xpbar' }, xp.el)),
       h('div', { style: { marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end' } }, h('div', { class: 'row', style: { gap: '6px' } }, coins.el, gems.el))),
-    h('div', { class: 'spin-chip', style: { right: '10px', top: 'calc(60px + var(--safe-top))' }, onClick: () => { sfx.click(); openSpin(); } },
+    h('div', { class: 'spin-chip', style: { right: 'calc(12px + var(--safe-right))', top: '56px' }, onClick: () => { sfx.click(); openSpin(); } },
       icon('wheel'), h('div', {}, h('div', { class: 'stroke', style: { fontSize: '13px' } }, 'DAILY SPIN'), spinFree)),
-    h('div', { class: 'side-col', style: { left: '10px', top: '22%' } }, sideButton('shop', 'SHOP', openShop).el, quest.el, pass.el, sideButton('axe', 'WEAPONS', () => openWeapons(() => hero.setWeapon && hero.setWeapon(state.weapon), tryWeapon)).el),
-    h('div', { class: 'side-col', style: { right: '10px', top: '30%' } }, mail.el, sideButton('friend', 'HEROES', () => openAvatars(swapHero)).el, sideButton('bag', 'OUTFITS', () => openOutfits(swapHero)).el),
-    h('button', { class: 'arrow-btn', style: { left: '8px', top: 'max(58%, calc(22% + 304px))' }, html: icon('arrowL').outerHTML, onClick: () => cycle(-1) }),
-    h('button', { class: 'arrow-btn', style: { right: '8px', top: 'max(58%, calc(22% + 304px))' }, html: icon('arrowR').outerHTML, onClick: () => cycle(1) }),
-    h('div', { style: { position: 'absolute', left: '7%', right: '7%', bottom: 'calc(86px + var(--safe-bottom))' } }, mainBtn),
+    h('div', { class: 'side-col two', style: { left: 'calc(12px + var(--safe-left))', top: '92px' } }, sideButton('shop', 'SHOP', openShop).el, quest.el, pass.el, sideButton('axe', 'WEAPONS', () => openWeapons(() => hero.setWeapon && hero.setWeapon(state.weapon), tryWeapon)).el),
+    h('div', { class: 'side-col', style: { right: 'calc(12px + var(--safe-right))', top: '112px' } }, mail.el, sideButton('friend', 'HEROES', () => openAvatars(swapHero)).el, sideButton('bag', 'OUTFITS', () => openOutfits(swapHero)).el),
+    h('button', { class: 'arrow-btn', style: { left: '29%', top: '46%' }, html: icon('arrowL').outerHTML, onClick: () => cycle(-1) }),
+    h('button', { class: 'arrow-btn', style: { right: '29%', top: '46%' }, html: icon('arrowR').outerHTML, onClick: () => cycle(1) }),
+    h('div', { style: { position: 'absolute', right: 'calc(12px + var(--safe-right))', width: '210px', bottom: '14px' } }, mainBtn),
     navBar('lobby', (k) => {
       if (k === 'map') go('map'); else if (k === 'shop') openShop(); else if (k === 'bag') openOutfits(swapHero); else if (k === 'more') openSettings();
     }));

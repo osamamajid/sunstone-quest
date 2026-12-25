@@ -98,7 +98,7 @@ export function openOutfits(onEquip) {
 }
 
 export function openWeapons(onEquip, onTry) {
-  modal('WEAPONS', h('div', { style: { maxHeight: '64vh', overflowY: 'auto' } }, WEAPONS.map((w) => {
+  modal('WEAPONS', h('div', {}, WEAPONS.map((w) => {
     const own = state.weapons.includes(w.id), eq = state.weapon === w.id; let btn;
     if (eq) btn = h('span', { class: 'sub' }, 'EQUIPPED');
     else if (own) btn = greenButton('USE', (e) => { state.weapon = w.id; sfx.equip(); changed(); onEquip && onEquip(); openWeapons(onEquip, onTry); });
@@ -113,7 +113,7 @@ export function openWeapons(onEquip, onTry) {
 }
 
 export function openAvatars(onPick) {
-  modal('CHOOSE YOUR HERO', h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: '10px', maxHeight: '62vh', overflowY: 'auto', padding: '2px' } },
+  modal('CHOOSE YOUR HERO', h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0,1fr))', gap: '10px', padding: '2px' } },
     AVATARS.map((a) => {
       const sel = state.avatar === a.id;
       const pic = h('div', { style: { width: '100%', aspectRatio: '1', borderRadius: '12px', overflow: 'hidden', border: `3px solid ${sel ? '#ffd23f' : 'rgba(255,255,255,.25)'}` } }, portrait(a.id, state.outfit, 128));
@@ -126,7 +126,7 @@ export function openSettings() {
   const tog = (key, label) => greenButton(`${label}: ${state.settings[key] ? 'ON' : 'OFF'}`, () => { state.settings[key] = !state.settings[key]; setAudioSettings(state.settings); save(); openSettings(); });
   modal('SETTINGS', h('div', { style: { display: 'grid', gap: '10px' } },
     tog('sound', 'SOUND'), tog('music', 'MUSIC'),
-    h('div', { class: 'list-item' }, h('div', { class: 'grow sub' }, 'Sunstone Warriors v1.4. Your progress is saved on this device only. The game collects no personal data.')),
+    h('div', { class: 'list-item' }, h('div', { class: 'grow sub' }, 'Sunstone Warriors v1.5. Your progress is saved on this device only. The game collects no personal data.')),
     greenButton('RESET PROGRESS', () => {
       modal('RESET?', h('div', { style: { textAlign: 'center' } }, h('p', {}, 'This deletes all stars, coins and outfits on this device.'),
         goldButton('YES, RESET', () => resetSave(), { cls: 'wide' })));

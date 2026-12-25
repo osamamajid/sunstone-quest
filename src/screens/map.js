@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { h, goldButton, counter, sideButton, bar, modal, closeModal, toast, fmt } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
-import { renderer, setView, size, disposeScene } from '../three/renderer.js';
+import { renderer, setView, size, uiScale, disposeScene } from '../three/renderer.js';
 import { M, skyTexture } from '../three/materials.js';
 import { maple, crystals, cactus, mushroom, pillar, palm, temple, bush, rock, pine, ship, boat, barrel, cloudSprite, water, waterfall, coin, relic } from '../three/props.js';
 import { stageName } from '../game/procgen.js';
@@ -9,8 +9,10 @@ import { state, save, ISLANDS, PER_WORLD, STAGES, stageUnlocked, worldStars, isl
 import { openShop, openQuests, openPass, openSpin, onEconomyChange } from './modals.js';
 import { sfx } from '../audio.js';
 
-const POS = [[-1.6, 10], [2.2, 3], [-2.2, -4], [2.2, -11], [-1.8, -18], [2.2, -25], [-2.2, -32], [2.2, -39], [-2.0, -46], [0.8, -53.5]];
-const Z0 = -51;
+// the trail runs from left to right across the sea
+const flat = ([x, z]) => [(10 - z) * 0.95, x * 0.72 + 0.2];
+const POS = [[-1.6, 10], [2.2, 3], [-2.2, -4], [2.2, -11], [-1.8, -18], [2.2, -25], [-2.2, -32], [2.2, -39], [-2.0, -46], [0.8, -53.5]].map(flat);
+const X0 = 5, X1 = POS[POS.length - 1][0] - 4;
 
 function islandBase(r, topMat, rimCol = 0xe8c98a) {
   const g = new THREE.Group();
@@ -69,11 +71,11 @@ export function mountMap(ui, go) {
   scene.background = skyTexture('#1f6fb8', '#4fb0e0', '#9fe0f0');
   scene.fog = new THREE.Fog(0x6fc8e8, 40, 90);
   const { w, h: hh } = size();
-  const camera = new THREE.PerspectiveCamera(42, w / hh, 0.1, 200);
+  const camera = new THREE.PerspectiveCamera(36, w / hh, 0.1, 200);
 
   scene.add(new THREE.HemisphereLight(0xe6f4ff, 0x2a6a8a, 1.3));
   const sun = new THREE.DirectionalLight(0xfff2d6, 2.4); sun.position.set(6, 16, 8); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 22, bottom: -22 }); scene.add(sun); scene.add(sun.target);
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12 }); scene.add(sun); scene.add(sun.target);
 
   const sea = water(140, 0x9ff0ff); scene.add(sea);
   const deep = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), M.std(0x0e6a9a)); deep.rotation.x = -Math.PI / 2; deep.position.y = -3; scene.add(deep);
@@ -89,7 +91,7 @@ export function mountMap(ui, go) {
   // coin-bead path between islands
   const pts = POS.map(([x, z]) => new THREE.Vector3(x, 0.45, z));
   const mids = [];
-  for (let i = 0; i < pts.length - 1; i++) { mids.push(pts[i]); mids.push(new THREE.Vector3((pts[i].x + pts[i + 1].x) * 0.15, 0.45, (pts[i].z + pts[i + 1].z) / 2)); }
+  for (let i = 0; i < pts.length - 1; i++) { mids.push(pts[i]); mids.push(new THREE.Vector3((pts[i].x + pts[i + 1].x) / 2, 0.45, (pts[i].z + pts[i + 1].z) * 0.15)); }
   mids.push(pts[pts.length - 1]);
   const curve = new THREE.CatmullRomCurve3(mids);
   const N = 150; const beads = [];
@@ -105,29 +107,29 @@ export function mountMap(ui, go) {
   }
 
   const boats = [];
-  for (const [x, z] of [[-5.5, 6], [5, -6], [-5, -14], [5, -31], [-5, -40]]) { const b = boat(); b.scale.setScalar(0.5); b.position.set(x, 0.1, z); scene.add(b); boats.push(b); }
-  const s2 = ship(); s2.scale.setScalar(0.4); s2.position.set(5.5, 0, 9); s2.rotation.y = 0.8; scene.add(s2);
+  for (const [x, z] of [[-5.5, 6], [5, -6], [-5, -14], [5, -31], [-5, -40]].map(flat)) { const b = boat(); b.scale.setScalar(0.5); b.position.set(x, 0.1, z); scene.add(b); boats.push(b); }
+  const s2 = ship(); s2.scale.setScalar(0.4); s2.position.set(-1.5, 0, 4.4); s2.rotation.y = 0.8; scene.add(s2);
   const clouds = [];
-  for (let i = 0; i < 14; i++) { const c = cloudSprite(6); c.position.set(-12 + Math.random() * 24, 7 + Math.random() * 3, 12 - i * 5); scene.add(c); clouds.push(c); }
+  for (let i = 0; i < 14; i++) { const c = cloudSprite(6); c.position.set(-6 + i * 5.6, 2.5 + Math.random() * 1.5, -9.5 - Math.random() * 5); scene.add(c); clouds.push(c); }
 
   // camera pans along the map; start at the newest unlocked island
   let cur = 0; for (let i = 0; i < ISLANDS.length; i++) if (islandUnlocked(i)) cur = i;
-  let camZ = THREE.MathUtils.clamp(POS[cur][1], Z0, 8), targetZ = camZ, dragY = null, moved = 0;
-  const placeCam = () => { camera.position.set(0, 25, camZ + 13); camera.lookAt(0, 0, camZ - 1); };
+  let camX = THREE.MathUtils.clamp(POS[cur][0], X0, X1), targetX = camX, dragX = null, moved = 0;
+  const placeCam = () => { camera.position.set(camX, 15.5, 12.5); camera.lookAt(camX, 0, 0.55); };
   placeCam();
 
   const cv = renderer.domElement;
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  const down = (e) => { dragY = e.clientY; moved = 0; };
-  const move = (e) => { if (dragY == null) return; const d = e.clientY - dragY; dragY = e.clientY; moved += Math.abs(d); targetZ = THREE.MathUtils.clamp(targetZ - d * 0.045, Z0, 8); };
+  const down = (e) => { dragX = e.clientX; moved = 0; };
+  const move = (e) => { if (dragX == null) return; const d = e.clientX - dragX; dragX = e.clientX; moved += Math.abs(d); targetX = THREE.MathUtils.clamp(targetX - d * 0.034 / uiScale(), X0, X1); };
   const up = (e) => {
-    if (dragY != null && moved < 8) {
+    if (dragX != null && moved < 8) {
       const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       const hit = ray.intersectObjects(islands, true)[0];
       if (hit) { let o = hit.object; while (o.parent && !islands.includes(o)) o = o.parent; openLevel(islands.indexOf(o)); }
     }
-    dragY = null;
+    dragX = null;
   };
   cv.addEventListener('pointerdown', down); window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 
@@ -170,13 +172,12 @@ export function mountMap(ui, go) {
   ui.append(h('div', { class: 'screen' },
     tags,
     h('div', { class: 'map-top' },
-      h('button', { class: 'wood-btn', html: icon('back').outerHTML, onClick: () => { sfx.click(); go('lobby'); } }),
+      h('div', { class: 'row' }, h('button', { class: 'wood-btn', html: icon('back').outerHTML, onClick: () => { sfx.click(); go('lobby'); } }), h('div', { style: { marginLeft: '8px' } }, energy.el, timer)),
       h('span', { class: 'plaque' }, 'WORLD MAP'),
       h('button', { class: 'wood-btn', html: icon('info').outerHTML, onClick: () => { sfx.click(); help(); } })),
-    h('div', { style: { position: 'absolute', left: '10px', top: 'calc(62px + var(--safe-top))' } }, energy.el, timer),
-    h('div', { class: 'side-col', style: { left: '10px', top: 'calc(120px + var(--safe-top))' } }, side('trophy', 'PASS', openPass), side('level', 'QUESTS', openQuests), side('event', 'SPIN', openSpin)),
-    h('div', { style: { position: 'absolute', left: '10px', right: '10px', bottom: 'calc(84px + var(--safe-bottom))' } },
-      goldButton(h('span', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, h('span', { style: { fontSize: '26px', lineHeight: '20px' } }, '∞'), `ENDLESS EXPEDITION ${state.endless.level}`, h('span', { class: 'row', style: { gap: '2px', fontSize: '15px' } }, icon('heart'), ENERGY_COST)), () => {
+    h('div', { class: 'side-col', style: { left: 'calc(12px + var(--safe-left))', top: '84px' } }, side('trophy', 'PASS', openPass), side('level', 'QUESTS', openQuests), side('event', 'SPIN', openSpin)),
+    h('div', { style: { position: 'absolute', right: 'calc(12px + var(--safe-right))', width: '43%', bottom: '14px' } },
+      goldButton(h('span', { class: 'row', style: { justifyContent: 'center', gap: '8px' } }, h('span', { style: { fontSize: '26px', lineHeight: '20px' } }, '∞'), `ENDLESS ${state.endless.level}`, h('span', { class: 'row', style: { gap: '2px', fontSize: '15px' } }, icon('heart'), ENERGY_COST)), () => {
         if (!islandUnlocked(1)) { toast('Clear stage 1 to unlock'); return; }
         tickEnergy();
         if (state.energy < ENERGY_COST) { toast('Not enough energy'); openShop(); return; }
@@ -223,18 +224,18 @@ export function mountMap(ui, go) {
   setView({
     scene, camera,
     update(dt, el) {
-      camZ += (targetZ - camZ) * Math.min(1, dt * 6); placeCam();
-      sea.position.z = Math.round(camZ / 10) * 10; sun.position.set(6, 16, camZ + 8); sun.target.position.set(0, 0, camZ);
+      camX += (targetX - camX) * Math.min(1, dt * 6); placeCam();
+      sea.position.x = Math.round(camX / 14) * 14; sun.position.set(camX + 6, 16, 8); sun.target.position.set(camX, 0, 0);
       if (sea.userData.scroll) sea.userData.scroll.offset.x = el * 0.01;
       beads.forEach((b, k) => { b.position.y = 0.45 + Math.sin(el * 3 + k * 0.5) * 0.05; });
       boats.forEach((b, k) => { b.position.y = 0.1 + Math.sin(el * 1.5 + k) * 0.06; b.rotation.z = Math.sin(el + k) * 0.08; });
-      clouds.forEach((c) => { c.position.x += dt * 0.4; if (c.position.x > 14) c.position.x = -14; });
+      clouds.forEach((c) => { c.position.x += dt * 0.4; if (c.position.x > 72) c.position.x = -8; });
       islands.forEach((g, i) => { g.position.y = 0.3 + Math.sin(el * 0.8 + i) * 0.04; });
-      const { w: W, h: H } = size();
+      const s = uiScale(), W = size().w / s, H = size().h / s;
       tags.forEach((t, i) => {
-        v.set(POS[i][0], i === 3 || i === 4 ? 4.5 : 3.4, POS[i][1] - 0.5).project(camera);
+        v.set(POS[i][0], 0.3, POS[i][1] + 2.7).project(camera);
         t.style.left = `${(v.x * 0.5 + 0.5) * W}px`; t.style.top = `${(-v.y * 0.5 + 0.5) * H}px`;
-        t.style.display = v.z < 1 && v.y > -0.55 && v.y < 0.7 ? '' : 'none';
+        t.style.display = Math.abs(v.x) < 1.15 ? '' : 'none';
       });
     },
     dispose() { cv.removeEventListener('pointerdown', down); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); disposeScene(scene); },

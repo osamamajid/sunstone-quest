@@ -75,30 +75,21 @@ export const sfx = {
   reward: () => [880, 1109, 1319, 1760].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.16, delay: i * 0.07 })),
 };
 
-// ---------- war music ----------
-// Orchestral loops made by tools/music/build.py. Every stage theme has two stems started together: 'march' always
-// plays and 'battle' (fast drums, snare, brass) fades in when enemies are near: see setBattle().
-const LOOP = { calm: 40, 'jungle-march': 22.857143, 'jungle-battle': 22.857143, 'volcano-march': 21.818182, 'volcano-battle': 21.818182, 'frost-march': 24, 'frost-battle': 24 }, PAD = 0.25;
-const files = {}; let playing = [], battleGain = null, lastMusic = null, token = 0, battleNow = -1;
-const load = (n) => (files[n] ||= fetch(`./audio/${n}.mp3`).then((r) => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); }).then((b) => ensure().decodeAudioData(b)).catch((e) => { delete files[n]; throw e; }));
-
-export function resumeMusic() { if (lastMusic && !playing.length) playMusic(...lastMusic); }
-/** mode 'war' = the marching score of a stage; otherwise the calm theme of the menus */
-export async function playMusic(mood = 'jungle', root = 220, mode = 'calm') {
-  const key = mode === 'war' ? (LOOP[mood + '-march'] ? mood : 'jungle') : 'calm';
-  if (playing.length && playing.key === key) { setBattle(0); lastMusic = [mood, root, mode]; return; } // already on: do not restart it
-  stopMusic(); lastMusic = [mood, root, mode]; const my = token, c = ensure(); if (!c) return;
-  const names = key === 'calm' ? ['calm'] : [key + '-march', key + '-battle']; let bufs; try { bufs = await Promise.all(names.map(load)); } catch { return; }
-  if (my !== token) return; // the player moved on while it was loading
-  const t = c.currentTime + 0.08; battleNow = -1;
-  playing = bufs.map((b, i) => {
-    const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + LOOP[names[i]]; s.connect(g); g.connect(musicGain);
-    g.gain.setValueAtTime(0.0001, t); if (i === 0) g.gain.linearRampToValueAtTime(1, t + 0.5); else battleGain = g; s.start(t, PAD); return { s, g };
-  }); playing.key = key;
+// ---------- music ----------
+// One calm orchestral loop (made by tools/music/build.py) for the title, lobby and stage map. Stages are silent
+// apart from the sound effects.
+const LOOP = 40, PAD = 0.25; let tune = null, playing = null, wanted = false, token = 0;
+const loadTune = () => (tune ||= fetch('./audio/calm.mp3').then((r) => { if (!r.ok) throw new Error('music'); return r.arrayBuffer(); }).then((b) => ensure().decodeAudioData(b)).catch((e) => { tune = null; throw e; }));
+async function begin() {
+  if (playing) return; const my = ++token, c = ensure(); if (!c) return; let b; try { b = await loadTune(); } catch { return; }
+  if (my !== token || playing) return; // the player moved on while it was loading
+  const t = c.currentTime + 0.08, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + LOOP; s.connect(g); g.connect(musicGain);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1, t + 0.6); s.start(t, PAD); playing = { s, g };
 }
-/** 0 = no danger, 1 = in the middle of a fight */
-export function setBattle(x) {
-  if (!battleGain || !ctx) return; const v = Math.round(Math.max(0, Math.min(1, x)) * 10) / 10; if (v === battleNow) return;
-  const up = v > battleNow; battleNow = v; battleGain.gain.cancelScheduledValues(ctx.currentTime); battleGain.gain.setTargetAtTime(v * 0.9 + 0.0001, ctx.currentTime, up ? 0.35 : 1.6); // rises fast, calms down slowly
-}
-export function stopMusic() { token++; if (ctx) for (const p of playing) { p.g.gain.cancelScheduledValues(ctx.currentTime); p.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12); p.s.stop(ctx.currentTime + 0.7); } playing = []; battleGain = null; }
+function end() { token++; if (playing) { const { s, g } = playing, t = ctx.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.1); s.stop(t + 0.6); } playing = null; }
+/** on = menus, off = inside a stage */
+export function setMusic(on) { wanted = on; if (on) begin(); else end(); }
+/** the app went to the background or came back */
+export function pauseMusic(hidden) { if (hidden) end(); else if (wanted) begin(); }
+// browsers keep sound off until the first touch
+window.addEventListener('pointerdown', () => { if (wanted) ensure(); }, true);
